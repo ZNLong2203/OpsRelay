@@ -13,10 +13,11 @@ When a P1 production outage hits at 3 AM while an engineer is away from their la
 - **Twilio ConversationRelay + Failover:** Low-latency bidirectional WebSocket (`wss://`) pairing Deepgram (`nova-3-general`) STT and ElevenLabs TTS with nested `<Failover>` to Google/Amazon for zero-drop resilience.
 - **True Barge-In & Context Truncation:** Immediately aborts the active Gemini stream on Twilio `interrupt` events and truncates conversation history to `utteranceUntilInterrupt` so the AI only remembers what the caller actually heard.
 - **DTMF 2FA Safety Gate:** Production rollbacks, regional failovers, and circuit breakers cannot execute on voice alone. OpsRelay arms a 60-second keypad challenge (`dtmfDetection="true"`) requiring a 4-digit PIN (default `4829`, `*` to cancel, `0` anytime to escalate).
-- **Outbound Paging + Inbound Hotline:** Trigger outbound P1 page calls from the War Room UI (`POST /api/calls/outbound`) or dial the Twilio number directly.
+- **Outbound Paging + Alert Webhook Ingestion:** Trigger outbound P1 page calls from the War Room UI (`POST /api/calls/outbound` with built-in hourly rate limiting and optional `OUTBOUND_PASSCODE` credit protection) or ingest live **Prometheus Alertmanager / Datadog** alerts via `POST /api/webhooks/alert`.
+- **Mid-Call Language Switching:** Ask OpsRelay to switch to Vietnamese, Spanish, Japanese, French, or German mid-call — it emits a live ConversationRelay `language` frame (`ttsLanguage` + `transcriptionLanguage`) and continues seamlessly.
 - **TTS Speech Normalization:** Strips markdown and expands metrics (`18.4%`, `v2.15.0`, `HTTP 503`, `p99`, `$4,200/min`) for clean spoken delivery.
-- **SMS Postmortem & Warm Handoff:** Sends SMS incident summaries via Twilio Programmable Messaging and closes escalated sessions via ConversationRelay `end` + JSON `handoffData` routed to `/twilio/cr-action`.
-- **Zero-Cost Local Simulator:** Built-in interactive WebSocket simulator in the War Room UI speaks the exact Twilio ConversationRelay protocol (`setup`, `prompt`, `interrupt`, `dtmf`, `text`, `end`).
+- **SMS Postmortem, Markdown Export & Warm Handoff:** Sends SMS incident summaries via Twilio Programmable Messaging, exports full executive Markdown postmortems (`GET /api/incidents/postmortem`), and closes escalated sessions via ConversationRelay `end` + JSON `handoffData` routed to `/twilio/cr-action`.
+- **Zero-Cost Local Simulator + Frame Inspector:** Built-in interactive WebSocket simulator with optional browser Microphone STT (`SpeechRecognition`) and a live **Raw WS Frame Inspector** (`setup`, `prompt`, `interrupt`, `dtmf`, `language`, `text`, `end`).
 
 ---
 

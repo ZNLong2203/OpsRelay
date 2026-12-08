@@ -21,6 +21,8 @@ Copy `.env.example` to `.env` and fill in:
 | `ESCALATION_PHONE_NUMBER` | Optional human SRE fallback number | `+14155550188` |
 | `TWILIO_VALIDATE_SIGNATURE` | Enforce `X-Twilio-Signature` in prod | `true` |
 | `INCIDENT_PIN` | 4-digit DTMF 2FA PIN | `4829` |
+| `OUTBOUND_PASSCODE` | Optional judge passcode protecting outbound calls | *(empty)* |
+| `MAX_OUTBOUND_CALLS_PER_HOUR` | Global hourly outbound call cap | `10` |
 
 ## 3. Configure Twilio Phone Number Webhook
 
@@ -42,7 +44,7 @@ Set `PUBLIC_BASE_URL` to your `https://*.ngrok-free.app` URL and point the Twili
 
 ## 5. One-Command Container Deployment (Fly.io / Railway / Cloud Run)
 
-The root `Dockerfile` builds `@opsrelay/shared`, `@opsrelay/web`, and `@opsrelay/server` into a single Node 22 container serving both the WebSocket/TwiML endpoints and the static War Room UI on `$PORT` (`8080`).
+The root `Dockerfile` builds `@opsrelay/shared`, `@opsrelay/web`, and `@opsrelay/server` into a single Node 22 container serving both the WebSocket/TwiML endpoints and the static War Room UI on `$PORT` (`8080`). Ready-to-use manifests are included for **Fly.io** (`fly.toml`), **Render** (`render.yaml`), and **Railway** (`railway.json`).
 
 ### Fly.io
 ```bash
