@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { LiveTranscriptPanel } from './components/LiveTranscriptPanel';
+import { PostmortemModal } from './components/PostmortemModal';
 import { ScenarioControlCard } from './components/ScenarioControlCard';
 import { ServiceTopology } from './components/ServiceTopology';
 import { TimelinePanel } from './components/TimelinePanel';
@@ -14,7 +16,21 @@ export function App() {
     activateScenario,
     resetIncident,
     triggerOutboundCall,
+    fetchPostmortem,
+    sendTestAlertWebhook,
   } = useWarRoom();
+
+  const [postmortemOpen, setPostmortemOpen] = useState(false);
+  const [postmortemData, setPostmortemData] = useState<{
+    incidentId: string;
+    markdown: string;
+  }>({ incidentId: '', markdown: '' });
+
+  const handleOpenPostmortem = async () => {
+    const data = await fetchPostmortem();
+    setPostmortemData({ incidentId: data.incidentId, markdown: data.markdown });
+    setPostmortemOpen(true);
+  };
 
   if (!state) {
     return (
@@ -26,7 +42,11 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <HeaderBar state={state} connected={connected} />
+      <HeaderBar
+        state={state}
+        connected={connected}
+        onOpenPostmortem={() => void handleOpenPostmortem()}
+      />
 
       <main className="mx-auto max-w-[1440px] space-y-4 px-5 py-5">
         {error && (
@@ -39,6 +59,7 @@ export function App() {
           state={state}
           onActivateScenario={activateScenario}
           onReset={resetIncident}
+          onTriggerWebhook={sendTestAlertWebhook}
           onTriggerOutbound={triggerOutboundCall}
         />
 
@@ -56,6 +77,13 @@ export function App() {
 
         <VoiceSimulatorDrawer />
       </main>
+
+      <PostmortemModal
+        open={postmortemOpen}
+        incidentId={postmortemData.incidentId}
+        markdown={postmortemData.markdown}
+        onClose={() => setPostmortemOpen(false)}
+      />
     </div>
   );
 }

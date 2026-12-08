@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { Flame, PhoneOutgoing, RotateCcw } from 'lucide-react';
+import { Flame, PhoneOutgoing, RotateCcw, Webhook } from 'lucide-react';
 import type { IncidentScenarioId, WarRoomState } from '@opsrelay/shared';
 
 interface ScenarioControlCardProps {
   state: WarRoomState;
   onActivateScenario: (id: IncidentScenarioId) => Promise<void>;
   onReset: () => Promise<void>;
-  onTriggerOutbound: (to: string) => Promise<{ callSid?: string; mode?: string }>;
+  onTriggerWebhook: () => Promise<void>;
+  onTriggerOutbound: (
+    to: string,
+    passcode?: string,
+  ) => Promise<{ callSid?: string; mode?: string }>;
 }
 
 const SCENARIOS: Array<{
@@ -35,9 +39,11 @@ export function ScenarioControlCard({
   state,
   onActivateScenario,
   onReset,
+  onTriggerWebhook,
   onTriggerOutbound,
 }: ScenarioControlCardProps) {
   const [phoneInput, setPhoneInput] = useState('+1');
+  const [passcodeInput, setPasscodeInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [statusErr, setStatusErr] = useState<string | null>(null);
@@ -48,7 +54,10 @@ export function ScenarioControlCard({
     setStatusMsg(null);
     setStatusErr(null);
     try {
-      const res = await onTriggerOutbound(phoneInput.trim());
+      const res = await onTriggerOutbound(
+        phoneInput.trim(),
+        passcodeInput.trim() || undefined,
+      );
       setStatusMsg(
         res.mode === 'twilio'
           ? `Ringing ${phoneInput.trim()} (${res.callSid})`
@@ -64,20 +73,30 @@ export function ScenarioControlCard({
   return (
     <section className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4 lg:grid-cols-2">
       <div>
-        <div className="mb-2.5 flex items-center justify-between">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Flame className="h-4 w-4 text-rose-400" />
             <h2 className="text-sm font-semibold text-slate-100">
-              Incident Chaos Scenarios
+              Incident Chaos & Webhook Ingestion
             </h2>
           </div>
-          <button
-            onClick={() => void onReset()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
-          >
-            <RotateCcw className="h-3 w-3" />
-            Reset Outage
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => void onTriggerWebhook()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-xs font-medium text-violet-200 transition hover:bg-violet-500/25"
+              title="POST a live Datadog/Alertmanager webhook to /api/webhooks/alert"
+            >
+              <Webhook className="h-3 w-3" />
+              Fire Alert Webhook
+            </button>
+            <button
+              onClick={() => void onReset()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Reset
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -110,7 +129,7 @@ export function ScenarioControlCard({
             </h2>
           </div>
           <span className="font-mono text-[11px] text-slate-400">
-            Demo PIN: 4829
+            Demo PIN: 4829 · Cap: {state.systemStatus.maxOutboundCallsPerHour}/hr
           </span>
         </div>
 
@@ -122,6 +141,15 @@ export function ScenarioControlCard({
             placeholder="+14155550100"
             className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
           />
+          {state.systemStatus.outboundPasscodeRequired && (
+            <input
+              type="password"
+              value={passcodeInput}
+              onChange={(e) => setPasscodeInput(e.target.value)}
+              placeholder="Judge Passcode"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none sm:w-36"
+            />
+          )}
           <button
             type="submit"
             disabled={busy}

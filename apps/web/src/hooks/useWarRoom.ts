@@ -86,11 +86,11 @@ export function useWarRoom() {
     setState(next);
   }, []);
 
-  const triggerOutboundCall = useCallback(async (to: string) => {
+  const triggerOutboundCall = useCallback(async (to: string, passcode?: string) => {
     const res = await fetch('/api/calls/outbound', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to }),
+      body: JSON.stringify({ to, ...(passcode ? { passcode } : {}) }),
     });
     const body = (await res.json()) as {
       callSid?: string;
@@ -103,6 +103,35 @@ export function useWarRoom() {
     return body;
   }, []);
 
+  const fetchPostmortem = useCallback(async () => {
+    const res = await fetch('/api/incidents/postmortem');
+    if (!res.ok) throw new Error('Failed to generate postmortem');
+    return (await res.json()) as {
+      incidentId: string;
+      severity: string;
+      markdown: string;
+    };
+  }, []);
+
+  const sendTestAlertWebhook = useCallback(async () => {
+    const res = await fetch('/api/webhooks/alert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'Datadog Webhook',
+        title: 'Checkout Redis Lock Saturation (Live Webhook)',
+        summary:
+          'External monitor triggered P1 alert: checkout-api error rate surged to 21.4% with 3,480ms p99 latency.',
+        serviceId: 'checkout-api',
+        severity: 'P1',
+        errorRatePct: 21.4,
+        p99LatencyMs: 3480,
+        revenueImpactPerMinUsd: 4850,
+      }),
+    });
+    if (!res.ok) throw new Error('Failed to ingest webhook');
+  }, []);
+
   return {
     state,
     connected,
@@ -110,5 +139,7 @@ export function useWarRoom() {
     activateScenario,
     resetIncident,
     triggerOutboundCall,
+    fetchPostmortem,
+    sendTestAlertWebhook,
   };
 }

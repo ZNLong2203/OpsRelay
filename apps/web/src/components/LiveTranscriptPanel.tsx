@@ -15,10 +15,15 @@ export function LiveTranscriptPanel({ state }: LiveTranscriptPanelProps) {
 
   const lastTurn = state.telemetry[state.telemetry.length - 1];
   const pendingDtmf = state.activeCall?.pendingDtmf ?? null;
+  const recentTurns = state.telemetry.slice(-12);
+  const maxTurnMs = Math.max(
+    400,
+    ...recentTurns.map((t) => Math.max(t.llmTtftMs, t.totalTurnMs)),
+  );
 
   return (
     <section className="flex h-[480px] flex-col rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <MessageSquareText className="h-4 w-4 text-cyan-400" />
           <h2 className="text-sm font-semibold text-slate-100">
@@ -37,6 +42,66 @@ export function LiveTranscriptPanel({ state }: LiveTranscriptPanelProps) {
           </span>
         </div>
       </div>
+
+      {recentTurns.length > 0 && (
+        <div className="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/70 px-3 py-1.5">
+          <span className="font-mono text-[10px] text-slate-400">
+            TURN LATENCY SPARKLINE (TTFT vs TOTAL)
+          </span>
+          <svg width="150" height="24" viewBox="0 0 150 24" className="shrink-0">
+            <polyline
+              fill="none"
+              stroke="#334155"
+              strokeWidth="1"
+              points="0,22 150,22"
+            />
+            {recentTurns.length > 1 && (
+              <>
+                <polyline
+                  fill="none"
+                  stroke="#64748b"
+                  strokeWidth="1.5"
+                  points={recentTurns
+                    .map((t, i) => {
+                      const x = (i / Math.max(1, recentTurns.length - 1)) * 144 + 3;
+                      const y = 21 - (t.totalTurnMs / maxTurnMs) * 18;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(' ')}
+                />
+                <polyline
+                  fill="none"
+                  stroke="#22d3ee"
+                  strokeWidth="1.8"
+                  points={recentTurns
+                    .map((t, i) => {
+                      const x = (i / Math.max(1, recentTurns.length - 1)) * 144 + 3;
+                      const y = 21 - (t.llmTtftMs / maxTurnMs) * 18;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(' ')}
+                />
+              </>
+            )}
+            {recentTurns.map((t, i) => {
+              const x =
+                recentTurns.length === 1
+                  ? 75
+                  : (i / (recentTurns.length - 1)) * 144 + 3;
+              const y = 21 - (t.llmTtftMs / maxTurnMs) * 18;
+              return (
+                <circle
+                  key={t.turnId}
+                  cx={x}
+                  cy={y}
+                  r="2.2"
+                  fill={t.interrupted ? '#f59e0b' : '#22d3ee'}
+                />
+              );
+            })}
+          </svg>
+        </div>
+      )}
 
       {pendingDtmf && (
         <div className="mb-3 flex items-center justify-between rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">

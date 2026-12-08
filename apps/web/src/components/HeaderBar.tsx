@@ -5,6 +5,8 @@ import {
   Copy,
   Check,
   Cpu,
+  FileText,
+  Globe,
   PhoneCall,
   Radio,
   ShieldAlert,
@@ -14,9 +16,10 @@ import type { WarRoomState } from '@opsrelay/shared';
 interface HeaderBarProps {
   state: WarRoomState;
   connected: boolean;
+  onOpenPostmortem: () => void;
 }
 
-export function HeaderBar({ state, connected }: HeaderBarProps) {
+export function HeaderBar({ state, connected, onOpenPostmortem }: HeaderBarProps) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [copied, setCopied] = useState(false);
 
@@ -119,6 +122,21 @@ export function HeaderBar({ state, connected }: HeaderBarProps) {
             <Activity className="h-3.5 w-3.5 text-emerald-400" />
             <span>MTTR {mins}:{secs}</span>
           </div>
+
+          {state.activeCall?.status === 'active' && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-xs text-cyan-200">
+              <Globe className="h-3.5 w-3.5 text-cyan-400" />
+              <span>{state.activeCall.activeLanguage}</span>
+            </div>
+          )}
+
+          <button
+            onClick={onOpenPostmortem}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/50 hover:text-white"
+          >
+            <FileText className="h-3.5 w-3.5 text-cyan-400" />
+            Postmortem .md
+          </button>
 
           <div
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
