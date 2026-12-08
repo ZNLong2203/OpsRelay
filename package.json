@@ -1,0 +1,23 @@
+{
+  "name": "opsrelay-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w @opsrelay/server\" \"npm run dev -w @opsrelay/web\"",
+    "build": "npm run build -w @opsrelay/shared && npm run build -w @opsrelay/server && npm run build -w @opsrelay/web",
+    "start": "npm run start -w @opsrelay/server",
+    "typecheck": "npm run typecheck -w @opsrelay/shared && npm run typecheck -w @opsrelay/server && npm run typecheck -w @opsrelay/web",
+    "test": "npm run test -w @opsrelay/shared && npm run test -w @opsrelay/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  }
+}
