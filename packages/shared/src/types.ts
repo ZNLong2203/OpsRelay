@@ -122,6 +122,7 @@ export interface ActiveCallState {
   startedAt: string;
   status: 'active' | 'escalated' | 'ended';
   isSimulator: boolean;
+  activeLanguage: string;
   interruptCount: number;
   pendingDtmf: PendingDtmfAction | null;
   handoffData?: Record<string, unknown>;
@@ -134,6 +135,20 @@ export interface SystemRuntimeStatus {
   twilioPhoneNumber: string | null;
   ttsProvider: string;
   sttProvider: string;
+  outboundPasscodeRequired: boolean;
+  maxOutboundCallsPerHour: number;
+}
+
+export interface AlertWebhookPayload {
+  title: string;
+  summary: string;
+  serviceId?: string;
+  severity?: 'P1' | 'P2';
+  errorRatePct?: number;
+  p99LatencyMs?: number;
+  revenueImpactPerMinUsd?: number;
+  source?: string;
+  autoPageTo?: string;
 }
 
 export interface WarRoomState {
