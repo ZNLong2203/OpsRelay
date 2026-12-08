@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type {
   ActiveCallState,
+  AlertWebhookPayload,
   DeploymentRecord,
   IncidentScenarioId,
   LogEntry,
@@ -114,6 +115,7 @@ export class IncidentStore extends EventEmitter {
       startedAt: new Date().toISOString(),
       status: 'active',
       isSimulator: params.isSimulator,
+      activeLanguage: 'en-US',
       interruptCount: 0,
       pendingDtmf: null,
     };
@@ -125,6 +127,13 @@ export class IncidentStore extends EventEmitter {
       `Call ${params.callSid} from ${params.from} to ${params.to}`,
       { isSimulator: params.isSimulator },
     );
+  }
+
+  public setCallLanguage(callSid: string, languageCode: string): void {
+    if (this.state.activeCall && this.state.activeCall.callSid === callSid) {
+      this.state.activeCall.activeLanguage = languageCode;
+      this.emitState();
+    }
   }
 
   public endCall(
@@ -444,5 +453,137 @@ export class IncidentStore extends EventEmitter {
     const inc = this.state.incident;
     const statusWord = inc.severity === 'RESOLVED' ? 'RESOLVED' : 'ACTIVE P1';
     return `[OpsRelay ${inc.id} - ${statusWord}] ${inc.title}. Root cause: ${inc.suspectedRootCause} Current action: ${inc.recommendedAction}`;
+  }
+
+  public ingestExternalAlert(payload: AlertWebhookPayload): WarRoomState {
+    const now = new Date().toISOString();
+    const incidentId = `INC-${Math.floor(5000 + Math.random() * 4999)}`;
+    const targetId = payload.serviceId || 'checkout-api';
+    const targetService =
+      this.state.services.find(
+        (s) => s.id.toLowerCase() === targetId.toLowerCase(),
+      ) ?? this.state.services[1];
+
+    const errorRate = payload.errorRatePct ?? 16.5;
+    const p99 = payload.p99LatencyMs ?? 2850;
+    const severity = payload.severity ?? 'P1';
+
+    if (targetService) {
+      targetService.status = 'critical';
+      targetService.errorRatePct = errorRate;
+      targetService.p99LatencyMs = p99;
+      targetService.circuitBreakerEnabled = false;
+    }
+
+    for (const svc of this.state.services) {
+      if (svc.id !== targetService?.id && svc.dependencies.includes(targetService?.id ?? '')) {
+        svc.status = 'degraded';
+        svc.errorRatePct = Math.max(svc.errorRatePct, Number((errorRate * 0.35).toFixed(2)));
+        svc.p99LatencyMs = Math.max(svc.p99LatencyMs, Math.round(p99 * 0.45));
+      }
+    }
+
+    this.state.incident = {
+      id: incidentId,
+      scenarioId: this.state.incident.scenarioId,
+      title: payload.title,
+      summary: payload.summary,
+      severity,
+      startedAt: now,
+      revenueImpactPerMinUsd: payload.revenueImpactPerMinUsd ?? 3600,
+      affectedRegion: targetService?.region ?? 'us-east',
+      suspectedRootCause: payload.summary,
+      recommendedAction: targetService
+        ? `Inspect logs or roll back ${targetService.id} to ${targetService.previousGoodVersion}.`
+        : 'Inspect logs and roll back or fail over affected service.',
+    };
+
+    this.state.logs.unshift({
+      timestamp: now,
+      level: 'ERROR',
+      serviceId: targetService?.id ?? targetId,
+      message: `[${payload.source ?? 'ExternalWebhook'}] ${payload.title} — ${payload.summary}`,
+    });
+
+    this.addTimelineEvent(
+      'alert',
+      `External ${severity} Webhook: ${incidentId}`,
+      `${payload.source ?? 'Alertmanager'}: ${payload.title}`,
+      { serviceId: targetService?.id ?? targetId },
+    );
+
+    return this.getState();
+  }
+
+  public generateMarkdownPostmortem(): string {
+    const inc = this.state.incident;
+    const startMs = new Date(inc.startedAt).getTime();
+    const endMs = inc.resolvedAt ? new Date(inc.resolvedAt).getTime() : Date.now();
+    const durationSec = Math.max(0, Math.round((endMs - startMs) / 1000));
+    const mttrFormatted = `${Math.floor(durationSec / 60)}m ${durationSec % 60}s`;
+
+    const avgTtft =
+      this.state.telemetry.length > 0
+        ? Math.round(
+            this.state.telemetry.reduce((acc, t) => acc + t.llmTtftMs, 0) /
+              this.state.telemetry.length,
+          )
+        : 0;
+
+    const serviceRows = this.state.services
+      .map(
+        (s) =>
+          `| ${s.name} (\`${s.id}\`) | ${s.status.toUpperCase()} | ${s.version} | ${s.errorRatePct.toFixed(2)}% | ${s.p99LatencyMs} ms | ${s.region} |`,
+      )
+      .join('\n');
+
+    const timelineRows = [...this.state.timeline]
+      .reverse()
+      .map(
+        (ev) =>
+          `- **${new Date(ev.timestamp).toISOString()}** [\`${ev.kind.toUpperCase()}\`] **${ev.title}** — ${ev.detail}`,
+      )
+      .join('\n');
+
+    const dtmfVerified = this.state.timeline.some(
+      (ev) => ev.kind === 'remediation',
+    );
+
+    return `# Incident Postmortem: ${inc.id} — ${inc.title}
+
+- **Severity:** ${inc.severity}
+- **Status:** ${inc.severity === 'RESOLVED' ? 'Resolved' : 'Ongoing'}
+- **Started At:** ${inc.startedAt}
+- **Resolved At:** ${inc.resolvedAt ?? 'In Progress'}
+- **Time to Mitigate (MTTR):** ${mttrFormatted}
+- **Estimated Business Impact:** $${inc.revenueImpactPerMinUsd.toLocaleString()}/min
+- **DTMF 2FA Production Safety Gate:** ${dtmfVerified ? 'Verified via 4-digit keypad PIN' : 'Pending / Not executed'}
+
+## Executive Summary
+${inc.summary}
+
+## Suspected Root Cause
+${inc.suspectedRootCause}
+
+## Current Service Topology Health
+| Service | Status | Active Version | Error Rate | p99 Latency | Region |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+${serviceRows}
+
+## Voice AI Telemetry
+- **LLM Engine:** ${this.state.systemStatus.llmProvider} (\`${this.state.systemStatus.llmModel}\`)
+- **Voice Stack:** Twilio ConversationRelay (${this.state.systemStatus.sttProvider} STT + ${this.state.systemStatus.ttsProvider} TTS)
+- **Measured Turns:** ${this.state.telemetry.length}
+- **Average LLM Time-To-First-Token:** ${avgTtft ? `${avgTtft} ms` : 'N/A'}
+- **Caller Barge-In Interrupts:** ${this.state.activeCall?.interruptCount ?? 0}
+
+## Chronological Audit Timeline
+${timelineRows}
+
+## Follow-Up Action Items
+1. Add automated canary rollback check on error rate > 5% over 60 seconds.
+2. Review ${inc.recommendedAction}
+3. Share this postmortem link with the on-call reliability channel.
+`;
   }
 }

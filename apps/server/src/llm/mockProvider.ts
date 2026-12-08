@@ -124,6 +124,31 @@ export class MockLlmProvider implements LlmProvider {
       reply =
         'I have sent the incident postmortem summary via SMS to your phone. Is there anything else you need on the bridge?';
     } else if (
+      text.includes('vietnamese') ||
+      text.includes('tiếng việt') ||
+      text.includes('spanish') ||
+      text.includes('japanese') ||
+      text.includes('french') ||
+      text.includes('switch to english')
+    ) {
+      const langMap: Array<[string, string, string, string]> = [
+        ['vietnamese', 'vi-VN', 'Vietnamese', 'Đã chuyển sang tiếng Việt. Hệ thống sẵn sàng hỗ trợ bạn xử lý sự cố ngay bây giờ.'],
+        ['tiếng việt', 'vi-VN', 'Vietnamese', 'Đã chuyển sang tiếng Việt. Hệ thống sẵn sàng hỗ trợ bạn xử lý sự cố ngay bây giờ.'],
+        ['spanish', 'es-ES', 'Spanish', 'Cambiado a español. Estoy listo para ayudarte con el incidente en vivo.'],
+        ['japanese', 'ja-JP', 'Japanese', '日本語に切り替えました。インシデント対応を続けます。'],
+        ['french', 'fr-FR', 'French', 'Passé en français. Je suis prêt à continuer le triage.'],
+        ['english', 'en-US', 'English', 'Switched back to English. Ready for your next command.'],
+      ];
+      const match = langMap.find(([kw]) => text.includes(kw)) ?? langMap[0];
+      params.onToolStart?.('switchCallLanguage');
+      const t0 = Date.now();
+      await params.toolContext.executeTool('switchCallLanguage', {
+        languageCode: match[1],
+        languageName: match[2],
+      });
+      toolDurationMs = Date.now() - t0;
+      reply = match[3];
+    } else if (
       text.includes('escalate') ||
       text.includes('human') ||
       text.includes('transfer') ||

@@ -20,6 +20,8 @@ function createHarness() {
       twilioPhoneNumber: null,
       ttsProvider: 'ElevenLabs',
       sttProvider: 'Deepgram',
+      outboundPasscodeRequired: false,
+      maxOutboundCallsPerHour: 10,
     },
     'checkout-503',
   );
@@ -124,6 +126,24 @@ describe('VoiceSessionManager end-to-end ConversationRelay flows', () => {
       resolvedState.services.every((s) => s.status === 'healthy'),
     ).toBe(true);
     expect(resolvedState.smsLog.length).toBeGreaterThanOrEqual(1);
+
+    // 5b. Mid-call dynamic language switching
+    handlers.onMessage(
+      JSON.stringify({
+        type: 'prompt',
+        voicePrompt: 'Switch to Vietnamese please',
+        last: true,
+      }),
+    );
+    await flushTurns();
+
+    const langFrame = sentFrames.find((f) => f.type === 'language');
+    expect(langFrame).toEqual({
+      type: 'language',
+      ttsLanguage: 'vi-VN',
+      transcriptionLanguage: 'vi-VN',
+    });
+    expect(store.getState().activeCall?.activeLanguage).toBe('vi-VN');
 
     // 6. Escalation emits ConversationRelay `end` frame with handoffData
     handlers.onMessage(

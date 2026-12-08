@@ -150,4 +150,23 @@ export const opsRelayTools: FunctionDeclaration[] = [
       required: ['targetTeam', 'reason', 'summary'],
     },
   },
+  {
+    name: 'switchCallLanguage',
+    description:
+      'Dynamically switch the live Twilio ConversationRelay STT and TTS language mid-call when the engineer asks to speak another language (e.g. Vietnamese vi-VN, Spanish es-ES, French fr-FR, Japanese ja-JP, German de-DE, English en-US).',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        languageCode: {
+          type: 'string',
+          description: 'BCP-47 locale tag such as en-US, vi-VN, es-ES, fr-FR, ja-JP, or de-DE.',
+        },
+        languageName: {
+          type: 'string',
+          description: 'Human-readable language name such as Vietnamese or English.',
+        },
+      },
+      required: ['languageCode', 'languageName'],
+    },
+  },
 ];

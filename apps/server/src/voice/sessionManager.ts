@@ -3,6 +3,7 @@ import type { Content } from '@google/genai';
 import {
   InboundRelayMessageSchema,
   createEndFrame,
+  createLanguageFrame,
   createTextFrame,
   normalizeForSpeech,
   type OutboundRelayFrame,
@@ -25,6 +26,7 @@ interface CallSession {
   to: string;
   direction: 'inbound' | 'outbound';
   isSimulator: boolean;
+  activeLanguage: string;
   history: Content[];
   activeAbort: AbortController | null;
   pendingDtmf: PendingDtmfAction | null;
@@ -125,6 +127,7 @@ export class VoiceSessionManager {
           to: msg.to,
           direction,
           isSimulator,
+          activeLanguage: 'en-US',
           history: seedHistory,
           activeAbort: null,
           pendingDtmf: null,
@@ -239,6 +242,8 @@ export class VoiceSessionManager {
 
     const flushWordBuffer = (forceAll: boolean) => {
       if (!wordBuffer || controller.signal.aborted) return;
+      const langOpt =
+        session.activeLanguage !== 'en-US' ? session.activeLanguage : undefined;
       if (forceAll) {
         const clean = normalizeForSpeech(wordBuffer);
         wordBuffer = '';
@@ -248,6 +253,7 @@ export class VoiceSessionManager {
               last: false,
               interruptible: true,
               preemptible: false,
+              lang: langOpt,
             }),
           );
         }
@@ -266,6 +272,7 @@ export class VoiceSessionManager {
               last: false,
               interruptible: true,
               preemptible: false,
+              lang: langOpt,
             }),
           );
         }
@@ -278,7 +285,7 @@ export class VoiceSessionManager {
         userText: promptText,
         signal: controller.signal,
         onToolStart: (toolName) => {
-          if (!fillerSent && !controller.signal.aborted) {
+          if (!fillerSent && !controller.signal.aborted && toolName !== 'switchCallLanguage') {
             fillerSent = true;
             sendFrame(
               createTextFrame('Checking that now. ', {
@@ -297,7 +304,8 @@ export class VoiceSessionManager {
         },
         toolContext: {
           callSid: session.callSid,
-          executeTool: (name, args) => this.executeAgentTool(session, name, args),
+          executeTool: (name, args) =>
+            this.executeAgentTool(session, name, args, sendFrame),
         },
         onToken: (token) => {
           if (controller.signal.aborted) return;
@@ -357,6 +365,7 @@ export class VoiceSessionManager {
     session: CallSession,
     name: string,
     args: Record<string, unknown>,
+    sendFrame: (frame: OutboundRelayFrame) => void,
   ): Promise<Record<string, unknown>> {
     switch (name) {
       case 'getIncidentOverview':
@@ -451,6 +460,36 @@ export class VoiceSessionManager {
           targetTeam,
           message:
             'Speak a brief handoff confirmation; the session will close with handoffData right after.',
+        };
+      }
+
+      case 'switchCallLanguage': {
+        const languageCode = String(args.languageCode || 'en-US');
+        const languageName = String(args.languageName || languageCode);
+        session.activeLanguage = languageCode;
+        sendFrame(
+          createLanguageFrame({
+            ttsLanguage: languageCode,
+            transcriptionLanguage: languageCode,
+          }),
+        );
+        this.store.setCallLanguage(session.callSid, languageCode);
+        this.store.addTimelineEvent(
+          'call',
+          `Switched Voice Language -> ${languageCode}`,
+          `Mid-call ConversationRelay STT/TTS switched to ${languageName} (${languageCode})`,
+          { languageCode },
+        );
+        this.store.appendTranscript({
+          callSid: session.callSid,
+          role: 'system',
+          text: `ConversationRelay language switched mid-call to ${languageName} (${languageCode}).`,
+        });
+        return {
+          status: 'language_switched',
+          languageCode,
+          languageName,
+          instruction: `Reply in ${languageName} now.`,
         };
       }
 

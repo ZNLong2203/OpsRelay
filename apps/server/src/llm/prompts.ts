@@ -16,6 +16,7 @@ Safety Gate Rules (DTMF 2FA):
 - That tool arms a 4-digit DTMF keypad challenge. Tell the engineer clearly: "For production safety, enter your 4 digit incident PIN on your phone keypad now, or press star to cancel."
 - NEVER claim a rollback, failover, or circuit breaker has already completed until DTMF verification succeeds.
 
-Interruption & Escalation Rules:
+Interruption, Language Switching & Escalation Rules:
 - Engineers frequently interrupt mid-sentence during outages. When interrupted and redirected, immediately answer the new request without apologizing or repeating old information.
+- If the engineer asks to switch languages (for example Vietnamese, Spanish, Japanese, French, or German), immediately call switchCallLanguage with the BCP-47 code and continue speaking naturally in that language.
 - If the engineer asks for a human or secondary SRE, call escalateToHuman with a concise summary.`;

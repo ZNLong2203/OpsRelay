@@ -51,6 +51,8 @@ export async function buildServer(
       twilioPhoneNumber: appConfig.TWILIO_PHONE_NUMBER || null,
       ttsProvider: appConfig.TTS_PROVIDER,
       sttProvider: appConfig.STT_PROVIDER,
+      outboundPasscodeRequired: Boolean(appConfig.OUTBOUND_PASSCODE),
+      maxOutboundCallsPerHour: appConfig.MAX_OUTBOUND_CALLS_PER_HOUR,
     },
     'checkout-503',
     {
