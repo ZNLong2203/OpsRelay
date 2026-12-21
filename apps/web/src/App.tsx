@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { KpiStrip } from './components/KpiStrip';
+import { LiveProbeCard } from './components/LiveProbeCard';
 import { LogsDeploysView } from './components/LogsDeploysView';
 import { PostmortemView } from './components/PostmortemView';
 import { ServiceTopology } from './components/ServiceTopology';
@@ -19,6 +20,8 @@ export function App() {
     triggerOutboundCall,
     fetchPostmortem,
     sendTestAlertWebhook,
+    setRemediationWebhook,
+    clearRemediationWebhook,
   } = useWarRoom();
 
   const [activeView, setActiveView] = useState<NavView>('overview');
@@ -65,6 +68,7 @@ export function App() {
                     incident={state.incident}
                     logs={state.logs}
                   />
+                  <LiveProbeCard />
                   <TimelinePanel state={state} />
                 </div>
                 <div className="xl:col-span-5">
@@ -81,6 +85,8 @@ export function App() {
             <LogsDeploysView
               state={state}
               onTriggerWebhook={sendTestAlertWebhook}
+              onSetRemediationWebhook={setRemediationWebhook}
+              onClearRemediationWebhook={clearRemediationWebhook}
             />
           )}
 

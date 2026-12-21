@@ -417,6 +417,9 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
   };
 
   const lastTurn = state.telemetry[state.telemetry.length - 1];
+  const activeCallerProfile = state.activeCall
+    ? state.recentCallers.find((c) => c.phoneNumber === state.activeCall?.from)
+    : undefined;
 
   return (
     <section className="flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] xl:sticky xl:top-6 xl:h-[calc(100vh-112px)] xl:min-h-[620px]">
@@ -424,13 +427,25 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
       <div className="border-b border-slate-200 px-4 pt-3.5 pb-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">On-Call Phone Desk</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">On-Call Phone Desk</h2>
+              {activeCallerProfile && activeCallerProfile.callCount > 1 && (
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20">
+                  Call #{activeCallerProfile.callCount}
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-slate-500">
-              Talk hands-free · Language:{' '}
+              Lang:{' '}
               <span className="font-mono font-medium text-slate-700">{displayLang}</span>
               {lastTurn && (
                 <>
-                  {' '}· <span className="font-mono text-slate-700 tabular-nums">{lastTurn.llmTtftMs}ms</span> TTFT
+                  {' '}· TTFT{' '}
+                  <span className="font-mono text-slate-700 tabular-nums">{lastTurn.llmTtftMs}ms</span>
+                  {' '}· Tools{' '}
+                  <span className="font-mono text-slate-700 tabular-nums">{lastTurn.toolDurationMs}ms</span>
+                  {' '}· Interrupts{' '}
+                  <span className="font-mono text-slate-700 tabular-nums">{state.activeCall?.interruptCount ?? 0}</span>
                 </>
               )}
             </p>

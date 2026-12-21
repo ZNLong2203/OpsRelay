@@ -132,6 +132,21 @@ export function useWarRoom() {
     if (!res.ok) throw new Error('Failed to ingest webhook');
   }, []);
 
+  const setRemediationWebhook = useCallback(async (url: string) => {
+    const res = await fetch('/api/integrations/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    const body = (await res.json()) as { error?: string; remediationWebhookUrl?: string };
+    if (!res.ok) throw new Error(body.error || 'Failed to save webhook URL');
+    return body.remediationWebhookUrl ?? url;
+  }, []);
+
+  const clearRemediationWebhook = useCallback(async () => {
+    await fetch('/api/integrations/webhook', { method: 'DELETE' });
+  }, []);
+
   return {
     state,
     connected,
@@ -141,5 +156,7 @@ export function useWarRoom() {
     triggerOutboundCall,
     fetchPostmortem,
     sendTestAlertWebhook,
+    setRemediationWebhook,
+    clearRemediationWebhook,
   };
 }
