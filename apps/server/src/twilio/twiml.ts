@@ -26,11 +26,11 @@ export interface BuildConversationRelayTwimlOptions {
 }
 
 const SECONDARY_LANGUAGES = [
-  { code: 'vi-VN', voice: 'vi-VN-Neural2-A' },
-  { code: 'es-ES', voice: 'es-ES-Neural2-A' },
-  { code: 'fr-FR', voice: 'fr-FR-Neural2-A' },
-  { code: 'ja-JP', voice: 'ja-JP-Neural2-B' },
-  { code: 'de-DE', voice: 'de-DE-Neural2-A' },
+  'vi-VN',
+  'es-ES',
+  'fr-FR',
+  'ja-JP',
+  'de-DE',
 ] as const;
 
 export function buildConversationRelayTwiml(
@@ -58,9 +58,10 @@ export function buildConversationRelayTwiml(
   const backupSpeechModel =
     backupStt === 'Google' ? 'telephony' : 'nova-2-general';
 
+  // Let Twilio automatically map secondary locales to verified default STT/TTS providers
+  // so no unsupported provider/model tuple can trigger ConversationRelay error 64101.
   const secondaryLangTags = SECONDARY_LANGUAGES.map(
-    (lang) =>
-      `      <Language code="${lang.code}" ttsProvider="Google" voice="${lang.voice}" transcriptionProvider="Google" speechModel="telephony" />`,
+    (code) => `      <Language code="${code}" />`,
   ).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
