@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import twilio from 'twilio';
 import type { AppConfig } from '../config.js';
+import { toWebSocketUrl } from './twiml.js';
 
 export function resolvePublicBaseUrl(req: FastifyRequest, config: AppConfig): string {
   if (
@@ -26,6 +27,7 @@ export function verifyTwilioRequest(
   req: FastifyRequest,
   config: AppConfig,
   params: Record<string, string> = {},
+  opts?: { isWebSocket?: boolean },
 ): boolean {
   if (!config.TWILIO_VALIDATE_SIGNATURE) {
     return true;
@@ -39,7 +41,9 @@ export function verifyTwilioRequest(
   }
 
   const baseUrl = resolvePublicBaseUrl(req, config);
-  const fullUrl = `${baseUrl}${req.url}`;
+  const fullUrl = opts?.isWebSocket
+    ? toWebSocketUrl(baseUrl, req.url)
+    : `${baseUrl}${req.url}`;
   return twilio.validateRequest(
     config.TWILIO_AUTH_TOKEN,
     signature,

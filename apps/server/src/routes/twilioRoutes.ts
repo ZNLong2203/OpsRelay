@@ -77,7 +77,7 @@ export function registerTwilioRoutes(
       const query = (req.query as Record<string, string | undefined>) ?? {};
       const isSimulator = query.simulator === '1' || query.simulator === 'true';
 
-      if (!isSimulator && !verifyTwilioRequest(req, deps.config, {})) {
+      if (!isSimulator && !verifyTwilioRequest(req, deps.config, {}, { isWebSocket: true })) {
         socket.close(1008, 'Invalid Twilio signature');
         return;
       }

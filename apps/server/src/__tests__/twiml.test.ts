@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { FastifyRequest } from 'fastify';
+import twilio from 'twilio';
 import { loadConfig } from '../config.js';
+import { verifyTwilioRequest } from '../twilio/security.js';
 import {
   buildConversationRelayTwiml,
   buildHandoffActionTwiml,
@@ -42,5 +45,41 @@ describe('Twilio ConversationRelay TwiML builder', () => {
 
     expect(xml).toContain('Database Reliability');
     expect(xml).toContain('<Dial>+14155550188</Dial>');
+  });
+
+  it('validates X-Twilio-Signature for both https and wss ConversationRelay URLs', () => {
+    const authToken = 'test-auth-token-123';
+    const baseUrl = 'https://opsrelay.example.com';
+    const config = loadConfig({
+      PUBLIC_BASE_URL: baseUrl,
+      TWILIO_AUTH_TOKEN: authToken,
+      TWILIO_VALIDATE_SIGNATURE: 'true',
+    });
+
+    const httpParams = { CallSid: 'CA123', From: '+14155550100' };
+    const httpSig = twilio.getExpectedTwilioSignature(
+      authToken,
+      `${baseUrl}/twilio/voice`,
+      httpParams,
+    );
+    const httpReq = {
+      url: '/twilio/voice',
+      protocol: 'https',
+      headers: { 'x-twilio-signature': httpSig },
+    } as unknown as FastifyRequest;
+    expect(verifyTwilioRequest(httpReq, config, httpParams)).toBe(true);
+
+    const wsSig = twilio.getExpectedTwilioSignature(
+      authToken,
+      'wss://opsrelay.example.com/ws/conversation-relay',
+      {},
+    );
+    const wsReq = {
+      url: '/ws/conversation-relay',
+      protocol: 'http',
+      headers: { 'x-twilio-signature': wsSig },
+    } as unknown as FastifyRequest;
+    expect(verifyTwilioRequest(wsReq, config, {}, { isWebSocket: true })).toBe(true);
+    expect(verifyTwilioRequest(wsReq, config, {})).toBe(false);
   });
 });
