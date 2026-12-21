@@ -29,6 +29,9 @@ const EnvSchema = z.object({
   INCIDENT_PIN: z.string().regex(/^\d{4}$/).default('4829'),
   OUTBOUND_PASSCODE: z.string().default(''),
   MAX_OUTBOUND_CALLS_PER_HOUR: z.coerce.number().int().positive().default(10),
+  MAX_OUTBOUND_CALLS_PER_DAY: z.coerce.number().int().positive().default(25),
+  REMEDIATION_WEBHOOK_URL: z.string().default(''),
+  REMEDIATION_WEBHOOK_SECRET: z.string().default('opsrelay-dev-webhook-secret'),
   GITHUB_TOKEN: z.string().default(''),
   GITHUB_REPO: z.string().default(''),
 });

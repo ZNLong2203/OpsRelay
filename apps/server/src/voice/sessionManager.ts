@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { Content } from '@google/genai';
 import {
   InboundRelayMessageSchema,
@@ -11,6 +11,7 @@ import {
 } from '@opsrelay/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { AppConfig } from '../config.js';
+import type { CallerMemoryStore } from '../incident/callerMemory.js';
 import type { IncidentStore } from '../incident/store.js';
 import { truncateHistoryOnInterrupt, type LlmProvider } from '../llm/types.js';
 import type { TwilioBridgeClient } from '../twilio/client.js';
@@ -30,6 +31,7 @@ interface CallSession {
   history: Content[];
   activeAbort: AbortController | null;
   pendingDtmf: PendingDtmfAction | null;
+  pendingDynamicOtp: string | null;
   pinBuffer: string;
   turnQueue: Promise<void>;
   escalating: boolean;
@@ -45,6 +47,7 @@ export class VoiceSessionManager {
     private readonly twilioClient: TwilioBridgeClient,
     private readonly config: AppConfig,
     private readonly logger: FastifyBaseLogger,
+    private readonly callerMemory?: CallerMemoryStore,
   ) {}
 
   public attachSocket(socket: RelaySocket, isSimulator: boolean): {
@@ -102,12 +105,22 @@ export class VoiceSessionManager {
             : 'inbound';
 
         const overview = this.store.getOverview();
+        const profile = this.callerMemory?.recordCallStart(msg.from);
+        if (this.callerMemory) {
+          this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
+        }
+
+        const returningNote =
+          profile && profile.callCount > 1
+            ? ` Returning caller (call #${profile.callCount}). Preferred language: ${profile.preferredLanguage}. Previously resolved incidents: ${profile.resolvedIncidents.join(', ') || 'none'}.`
+            : '';
+
         const seedHistory: Content[] = [
           {
             role: 'user',
             parts: [
               {
-                text: `Call connected. Active incident context: ${JSON.stringify(overview.incident)}`,
+                text: `Call connected. Active incident context: ${JSON.stringify(overview.incident)}.${returningNote}`,
               },
             ],
           },
@@ -127,10 +140,11 @@ export class VoiceSessionManager {
           to: msg.to,
           direction,
           isSimulator,
-          activeLanguage: 'en-US',
+          activeLanguage: profile?.preferredLanguage || 'en-US',
           history: seedHistory,
           activeAbort: null,
           pendingDtmf: null,
+          pendingDynamicOtp: null,
           pinBuffer: '',
           turnQueue: Promise.resolve(),
           escalating: false,
@@ -144,6 +158,18 @@ export class VoiceSessionManager {
           direction,
           isSimulator,
         });
+
+        // Non-blocking Twilio Lookup v2 enrichment for real PSTN calls
+        if (!isSimulator && msg.from.startsWith('+') && this.callerMemory) {
+          void this.twilioClient.lookupCaller(msg.from).then((meta) => {
+            if (meta.callerCountry || meta.lineType) {
+              this.callerMemory?.updateLookupMetadata(msg.from, meta);
+              if (this.callerMemory) {
+                this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
+              }
+            }
+          });
+        }
         return;
       }
 
@@ -489,6 +515,10 @@ export class VoiceSessionManager {
           }),
         );
         this.store.setCallLanguage(session.callSid, languageCode);
+        if (this.callerMemory) {
+          this.callerMemory.setPreferredLanguage(session.from, languageCode);
+          this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
+        }
         this.store.addTimelineEvent(
           'call',
           `Switched Voice Language -> ${languageCode}`,
@@ -513,7 +543,7 @@ export class VoiceSessionManager {
     }
   }
 
-  private armDtmfChallenge(
+  private async armDtmfChallenge(
     session: CallSession,
     spec: {
       toolName: PendingDtmfAction['toolName'];
@@ -521,7 +551,25 @@ export class VoiceSessionManager {
       summary: string;
       params: Record<string, string>;
     },
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown>> {
+    const dynamicOtp = String(randomInt(1000, 10000));
+    let otpDispatchedViaSms = false;
+
+    if (!session.isSimulator && session.from.startsWith('+')) {
+      const otpBody = `[OpsRelay 2FA] One-time DTMF code: ${dynamicOtp} to approve "${spec.summary}". Valid for 60s. (Fallback demo PIN: ${this.config.INCIDENT_PIN})`;
+      const smsRes = await this.twilioClient.sendIncidentSms({
+        to: session.from,
+        body: otpBody,
+      });
+      otpDispatchedViaSms = smsRes.deliveryMode === 'twilio';
+      this.store.recordSms({
+        to: session.from,
+        body: `[OpsRelay 2FA] One-time DTMF code dispatched for: ${spec.summary}`,
+        deliveryMode: smsRes.deliveryMode,
+        sid: smsRes.sid,
+      });
+    }
+
     const pending: PendingDtmfAction = {
       id: randomUUID(),
       toolName: spec.toolName,
@@ -532,21 +580,27 @@ export class VoiceSessionManager {
       attempts: 0,
       maxAttempts: 3,
       digitsEnteredCount: 0,
+      otpDispatchedViaSms,
     };
     session.pendingDtmf = pending;
+    session.pendingDynamicOtp = dynamicOtp;
     session.pinBuffer = '';
     this.store.setPendingDtmf(session.callSid, pending);
     this.store.addTimelineEvent(
       'dtmf',
       'DTMF 2FA Challenge Armed',
-      `Awaiting 4-digit PIN to authorize: ${pending.summary}`,
+      otpDispatchedViaSms
+        ? `Sent out-of-band SMS OTP + awaiting 4-digit PIN for: ${pending.summary}`
+        : `Awaiting 4-digit PIN to authorize: ${pending.summary}`,
     );
 
     return {
       status: 'awaiting_dtmf_pin',
       summary: pending.summary,
-      instruction:
-        'Ask the caller to enter their 4 digit incident PIN on the phone keypad now, or press star to cancel.',
+      otpDispatchedViaSms,
+      instruction: otpDispatchedViaSms
+        ? 'Tell the caller a one-time 4 digit code was texted to their phone and ask them to enter it on their keypad now, or press star to cancel.'
+        : 'Ask the caller to enter their 4 digit incident PIN on the phone keypad now, or press star to cancel.',
     };
   }
 
@@ -647,8 +701,19 @@ export class VoiceSessionManager {
     const enteredPin = session.pinBuffer;
     session.pinBuffer = '';
 
-    if (enteredPin === this.config.INCIDENT_PIN) {
+    const isValidPin =
+      enteredPin === this.config.INCIDENT_PIN ||
+      (session.pendingDynamicOtp !== null &&
+        enteredPin === session.pendingDynamicOtp);
+
+    if (isValidPin) {
+      const authMethod =
+        session.pendingDynamicOtp !== null &&
+        enteredPin === session.pendingDynamicOtp
+          ? 'sms-otp'
+          : 'incident-pin';
       session.pendingDtmf = null;
+      session.pendingDynamicOtp = null;
       this.store.setPendingDtmf(session.callSid, null);
 
       let executionSummary = '';
@@ -668,10 +733,25 @@ export class VoiceSessionManager {
         );
       }
 
+      if (this.callerMemory) {
+        const resolvedId = this.store.getOverview().incident.id;
+        this.callerMemory.recordResolvedIncident(session.from, resolvedId);
+        this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
+      }
+
+      void this.store.dispatchRemediationWebhook('remediation.executed', {
+        toolName: pending.toolName,
+        targetService: pending.targetService,
+        params: pending.params,
+        authMethod,
+        callSid: session.callSid,
+        summary: executionSummary,
+      });
+
       this.store.appendTranscript({
         callSid: session.callSid,
         role: 'system',
-        text: `DTMF PIN [••••] VERIFIED — ${executionSummary}`,
+        text: `DTMF 2FA [••••] VERIFIED (${authMethod}) — ${executionSummary}`,
       });
 
       const recipient =

@@ -22,6 +22,7 @@ function createHarness() {
       sttProvider: 'Deepgram',
       outboundPasscodeRequired: false,
       maxOutboundCallsPerHour: 10,
+      maxOutboundCallsPerDay: 25,
     },
     'checkout-503',
   );

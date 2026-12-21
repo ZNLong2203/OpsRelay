@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type {
   ActiveCallState,
   AlertWebhookPayload,
+  CallerProfile,
   DeploymentRecord,
   IncidentScenarioId,
   LogEntry,
@@ -15,26 +16,70 @@ import type {
   TranscriptEntry,
   TurnTelemetry,
   WarRoomState,
+  WebhookDeliveryLog,
 } from '@opsrelay/shared';
 import { buildScenario } from './scenarios.js';
+
+const SCENARIO_ROTATION: IncidentScenarioId[] = [
+  'checkout-503',
+  'eu-db-pool',
+  'webhook-storm',
+];
+
+export function isSafePublicHttpsUrl(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    /^169\.254\./.test(host)
+  ) {
+    return false;
+  }
+  return true;
+}
 
 export class IncidentStore extends EventEmitter {
   private state: WarRoomState;
   private githubConfig: { token: string; repo: string };
+  private remediationWebhookUrl: string | null;
+  private remediationWebhookSecret: string;
 
   constructor(
     runtimeStatus: SystemRuntimeStatus,
     initialScenario: IncidentScenarioId = 'checkout-503',
     githubConfig: { token: string; repo: string } = { token: '', repo: '' },
+    webhookConfig: { url?: string; secret?: string } = {},
   ) {
     super();
     this.githubConfig = githubConfig;
+    this.remediationWebhookUrl =
+      webhookConfig.url && isSafePublicHttpsUrl(webhookConfig.url)
+        ? webhookConfig.url
+        : null;
+    this.remediationWebhookSecret =
+      webhookConfig.secret || 'opsrelay-dev-webhook-secret';
     this.state = this.createInitialState(initialScenario, runtimeStatus);
   }
 
   private createInitialState(
     scenarioId: IncidentScenarioId,
     systemStatus: SystemRuntimeStatus,
+    preservedCallers: CallerProfile[] = [],
+    preservedWebhooks: WebhookDeliveryLog[] = [],
   ): WarRoomState {
     const template = buildScenario(scenarioId);
     return {
@@ -55,6 +100,9 @@ export class IncidentStore extends EventEmitter {
       transcript: [],
       telemetry: [],
       smsLog: [],
+      recentCallers: preservedCallers,
+      outboundWebhooks: preservedWebhooks,
+      remediationWebhookUrl: this.remediationWebhookUrl,
       systemStatus,
     };
   }
@@ -69,9 +117,112 @@ export class IncidentStore extends EventEmitter {
 
   public activateScenario(scenarioId: IncidentScenarioId): WarRoomState {
     const systemStatus = this.state.systemStatus;
-    this.state = this.createInitialState(scenarioId, systemStatus);
+    const callers = this.state.recentCallers;
+    const hooks = this.state.outboundWebhooks;
+    this.state = this.createInitialState(scenarioId, systemStatus, callers, hooks);
     this.emitState();
     return this.getState();
+  }
+
+  public maybeAutoRearmForNewCall(): boolean {
+    if (this.state.incident.severity !== 'RESOLVED') return false;
+    const resolvedAtMs = this.state.incident.resolvedAt
+      ? new Date(this.state.incident.resolvedAt).getTime()
+      : 0;
+    const hasActiveCall = this.state.activeCall?.status === 'active';
+    if (hasActiveCall && Date.now() - resolvedAtMs < 120_000) {
+      return false;
+    }
+
+    const currentIdx = SCENARIO_ROTATION.indexOf(this.state.incident.scenarioId);
+    const nextScenario = SCENARIO_ROTATION[(currentIdx + 1) % SCENARIO_ROTATION.length];
+    this.activateScenario(nextScenario);
+    this.addTimelineEvent(
+      'alert',
+      `Auto-Armed Fresh Scenario: ${nextScenario}`,
+      'Previous incident was resolved — rotated a live P1 outage for the incoming caller.',
+    );
+    return true;
+  }
+
+  public syncRecentCallers(callers: CallerProfile[]): void {
+    this.state.recentCallers = callers;
+    this.emitState();
+  }
+
+  public setRemediationWebhookUrl(url: string | null): void {
+    this.remediationWebhookUrl = url;
+    this.state.remediationWebhookUrl = url;
+    this.emitState();
+  }
+
+  public async dispatchRemediationWebhook(
+    event: string,
+    detail: Record<string, unknown>,
+  ): Promise<WebhookDeliveryLog | null> {
+    const url = this.remediationWebhookUrl;
+    if (!url || !isSafePublicHttpsUrl(url)) {
+      return null;
+    }
+
+    const body = JSON.stringify({
+      event,
+      incidentId: this.state.incident.id,
+      severity: this.state.incident.severity,
+      timestamp: new Date().toISOString(),
+      ...detail,
+    });
+    const signature = createHmac('sha256', this.remediationWebhookSecret)
+      .update(body)
+      .digest('hex');
+
+    const start = Date.now();
+    let entry: WebhookDeliveryLog;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-OpsRelay-Event': event,
+          'X-OpsRelay-Signature': `sha256=${signature}`,
+        },
+        body,
+        signal: AbortSignal.timeout(4000),
+      });
+      entry = {
+        id: randomUUID(),
+        timestamp: new Date().toISOString(),
+        url,
+        event,
+        statusCode: res.status,
+        latencyMs: Date.now() - start,
+        ok: res.ok,
+      };
+    } catch (err) {
+      entry = {
+        id: randomUUID(),
+        timestamp: new Date().toISOString(),
+        url,
+        event,
+        statusCode: null,
+        latencyMs: Date.now() - start,
+        ok: false,
+        error: err instanceof Error ? err.message : 'Webhook request failed',
+      };
+    }
+
+    this.state.outboundWebhooks.unshift(entry);
+    if (this.state.outboundWebhooks.length > 20) {
+      this.state.outboundWebhooks.length = 20;
+    }
+    this.addTimelineEvent(
+      'remediation',
+      entry.ok
+        ? `Remediation Webhook Delivered (HTTP ${entry.statusCode})`
+        : 'Remediation Webhook Failed',
+      `POST ${url} (${entry.latencyMs}ms)${entry.error ? ` — ${entry.error}` : ''}`,
+    );
+    return entry;
   }
 
   public resetCurrentScenario(): WarRoomState {

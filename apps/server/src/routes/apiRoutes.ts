@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AlertWebhookPayload, IncidentScenarioId } from '@opsrelay/shared';
 import type { AppConfig } from '../config.js';
 import type { IncidentStore } from '../incident/store.js';
+import { isSafePublicHttpsUrl } from '../incident/store.js';
 import type { TwilioBridgeClient } from '../twilio/client.js';
 import { resolvePublicBaseUrl } from '../twilio/security.js';
 
@@ -44,7 +45,12 @@ const AlertmanagerSchema = z.object({
   passcode: z.string().optional(),
 });
 
+const WebhookConfigSchema = z.object({
+  url: z.string().trim().url('Enter a valid HTTPS webhook URL'),
+});
+
 const ONE_HOUR_MS = 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 
 export function registerApiRoutes(
   app: FastifyInstance,
@@ -55,6 +61,7 @@ export function registerApiRoutes(
   },
 ): void {
   const globalOutboundTimestamps: number[] = [];
+  const dailyOutboundTimestamps: number[] = [];
   const perIpOutboundTimestamps = new Map<string, number[]>();
 
   const checkOutboundAllowed = (
@@ -70,13 +77,17 @@ export function registerApiRoutes(
     }
 
     const now = Date.now();
-    const cutoff = now - ONE_HOUR_MS;
+    const hourCutoff = now - ONE_HOUR_MS;
+    const dayCutoff = now - ONE_DAY_MS;
 
-    while (globalOutboundTimestamps.length > 0 && globalOutboundTimestamps[0] < cutoff) {
+    while (globalOutboundTimestamps.length > 0 && globalOutboundTimestamps[0] < hourCutoff) {
       globalOutboundTimestamps.shift();
     }
+    while (dailyOutboundTimestamps.length > 0 && dailyOutboundTimestamps[0] < dayCutoff) {
+      dailyOutboundTimestamps.shift();
+    }
 
-    const ipList = (perIpOutboundTimestamps.get(ip) ?? []).filter((ts) => ts >= cutoff);
+    const ipList = (perIpOutboundTimestamps.get(ip) ?? []).filter((ts) => ts >= hourCutoff);
     perIpOutboundTimestamps.set(ip, ipList);
 
     if (ipList.length >= 5) {
@@ -84,7 +95,7 @@ export function registerApiRoutes(
       return {
         ok: false,
         status: 429,
-        error: 'Per-IP outbound call limit reached (5/hour). Use the Voice Simulator or try later.',
+        error: 'Per-IP outbound call limit reached (5/hour). Use the Browser Test simulator or try later.',
         retryAfterSec,
       };
     }
@@ -97,12 +108,26 @@ export function registerApiRoutes(
       return {
         ok: false,
         status: 429,
-        error: `Global outbound cap reached (${deps.config.MAX_OUTBOUND_CALLS_PER_HOUR}/hour). Use the built-in Voice Simulator below.`,
+        error: `Global outbound cap reached (${deps.config.MAX_OUTBOUND_CALLS_PER_HOUR}/hour). Use the Browser Test simulator.`,
+        retryAfterSec,
+      };
+    }
+
+    if (dailyOutboundTimestamps.length >= deps.config.MAX_OUTBOUND_CALLS_PER_DAY) {
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((dailyOutboundTimestamps[0] + ONE_DAY_MS - now) / 1000),
+      );
+      return {
+        ok: false,
+        status: 429,
+        error: `Daily outbound cap reached (${deps.config.MAX_OUTBOUND_CALLS_PER_DAY}/day) to preserve Twilio credits.`,
         retryAfterSec,
       };
     }
 
     globalOutboundTimestamps.push(now);
+    dailyOutboundTimestamps.push(now);
     ipList.push(now);
     return { ok: true };
   };
@@ -122,6 +147,70 @@ export function registerApiRoutes(
 
   app.get('/api/state', async () => {
     return deps.store.getState();
+  });
+
+  /**
+   * Real target microservice probe endpoint:
+   * Returns HTTP 503 while an outage is active, flipping immediately to HTTP 200
+   * the instant DTMF-verified remediation succeeds.
+   */
+  app.get('/api/demo-target/checkout', async (_req, reply) => {
+    const state = deps.store.getState();
+    const target =
+      state.services.find((s) => s.status === 'critical') ??
+      state.services.find((s) => s.id === 'checkout-api') ??
+      state.services[0];
+
+    const isFailing = state.incident.severity !== 'RESOLVED';
+    if (isFailing) {
+      return reply.code(503).send({
+        ok: false,
+        service: target.id,
+        status: target.status,
+        version: target.version,
+        errorRatePct: target.errorRatePct,
+        p99LatencyMs: target.p99LatencyMs,
+        incidentId: state.incident.id,
+        error: state.incident.suspectedRootCause,
+      });
+    }
+
+    return reply.code(200).send({
+      ok: true,
+      service: target.id,
+      status: target.status,
+      version: target.version,
+      errorRatePct: target.errorRatePct,
+      p99LatencyMs: target.p99LatencyMs,
+      incidentId: state.incident.id,
+      latencyMs: 12,
+    });
+  });
+
+  app.post('/api/integrations/webhook', async (req, reply) => {
+    const parsed = WebhookConfigSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message ?? 'Invalid webhook URL',
+      });
+    }
+    if (!isSafePublicHttpsUrl(parsed.data.url)) {
+      return reply.code(400).send({
+        error: 'Webhook URL must be a public https:// endpoint (localhost and private IPs are blocked).',
+      });
+    }
+    deps.store.setRemediationWebhookUrl(parsed.data.url);
+    deps.store.addTimelineEvent(
+      'tool',
+      'Remediation Action Webhook Configured',
+      `Signed HMAC-SHA256 POST notifications enabled for ${parsed.data.url}`,
+    );
+    return { ok: true, remediationWebhookUrl: parsed.data.url };
+  });
+
+  app.delete('/api/integrations/webhook', async () => {
+    deps.store.setRemediationWebhookUrl(null);
+    return { ok: true, remediationWebhookUrl: null };
   });
 
   app.get('/api/incidents/postmortem', async (req, reply) => {

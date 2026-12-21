@@ -13,6 +13,11 @@ export interface SendSmsResult {
   sid?: string;
 }
 
+export interface CallerLookupResult {
+  callerCountry?: string;
+  lineType?: string;
+}
+
 export class TwilioBridgeClient {
   private readonly client: ReturnType<typeof twilio> | null;
 
@@ -74,6 +79,29 @@ export class TwilioBridgeClient {
       return { deliveryMode: 'twilio', sid: msg.sid };
     } catch {
       return { deliveryMode: 'simulated' };
+    }
+  }
+
+  public async lookupCaller(phoneNumber: string): Promise<CallerLookupResult> {
+    if (!this.client || !phoneNumber.startsWith('+')) {
+      return {};
+    }
+
+    try {
+      const result = await Promise.race([
+        this.client.lookups.v2
+          .phoneNumbers(phoneNumber)
+          .fetch({ fields: 'line_type_intelligence' }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+      ]);
+      if (!result) return {};
+      const lti = result.lineTypeIntelligence as { type?: string } | undefined;
+      return {
+        callerCountry: result.countryCode || undefined,
+        lineType: lti?.type || undefined,
+      };
+    } catch {
+      return {};
     }
   }
 }

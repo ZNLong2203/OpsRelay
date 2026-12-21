@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from '../config.js';
+import type { CallerMemoryStore } from '../incident/callerMemory.js';
 import type { IncidentStore } from '../incident/store.js';
 import { resolvePublicBaseUrl, verifyTwilioRequest } from '../twilio/security.js';
 import {
@@ -14,6 +15,7 @@ export function registerTwilioRoutes(
     config: AppConfig;
     store: IncidentStore;
     sessionManager: VoiceSessionManager;
+    callerMemory?: CallerMemoryStore;
   },
 ): void {
   const voiceHandler = async (
@@ -32,15 +34,27 @@ export function registerTwilioRoutes(
       return reply.code(403).send({ error: 'Invalid Twilio signature' });
     }
 
+    // Judge-proof auto-rearm: if previous incident was resolved, rotate a fresh P1 outage
+    deps.store.maybeAutoRearmForNewCall();
+
     const overview = deps.store.getOverview();
     const direction =
       req.query.direction === 'outbound' ? 'outbound' : 'inbound';
     const baseUrl = resolvePublicBaseUrl(req, deps.config);
 
+    const callerPhone = bodyParams.From || req.query.from || '';
+    const existingProfile = callerPhone
+      ? deps.callerMemory?.getProfile(callerPhone)
+      : null;
+    const welcomePrefix =
+      existingProfile && existingProfile.callCount > 0
+        ? `Welcome back to OpsRelay, call number ${existingProfile.callCount + 1}. `
+        : '';
+
     const welcomeGreeting =
       direction === 'outbound'
-        ? `OpsRelay priority one page. ${overview.incident.title}. Say status for details, or tell me how you want to proceed.`
-        : `OpsRelay connected on incident ${overview.incident.id}. ${overview.incident.title}. What would you like to inspect first?`;
+        ? `${welcomePrefix}OpsRelay priority one page. ${overview.incident.title}. Say status for details, or tell me how you want to proceed.`
+        : `${welcomePrefix}OpsRelay connected on incident ${overview.incident.id}. ${overview.incident.title}. What would you like to inspect first?`;
 
     const twiml = buildConversationRelayTwiml({
       baseUrl,

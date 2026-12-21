@@ -159,4 +159,61 @@ describe('OpsRelay HTTP API & TwiML routes', () => {
     expect(actionRes.statusCode).toBe(200);
     expect(actionRes.body).toContain('Primary SRE');
   });
+
+  it('serves real HTTP 503 during outage and 200 after rollback on /api/demo-target/checkout', async () => {
+    const cfg = loadConfig({
+      LLM_MODE: 'mock',
+      TWILIO_VALIDATE_SIGNATURE: 'false',
+    });
+    const { app, store } = await buildServer(cfg, {
+      llm: new MockLlmProvider(),
+      logger: false,
+    });
+    closers.push(() => app.close());
+
+    const failing = await app.inject({
+      method: 'GET',
+      url: '/api/demo-target/checkout',
+    });
+    expect(failing.statusCode).toBe(503);
+    expect(failing.json().ok).toBe(false);
+
+    store.executeRollback('checkout-api', 'v2.14.2');
+
+    const recovered = await app.inject({
+      method: 'GET',
+      url: '/api/demo-target/checkout',
+    });
+    expect(recovered.statusCode).toBe(200);
+    expect(recovered.json().ok).toBe(true);
+    expect(recovered.json().version).toBe('v2.14.2');
+
+    // Auto-rearm rotates a fresh P1 outage on incoming Twilio call after resolution
+    const rearmRes = await app.inject({
+      method: 'POST',
+      url: '/twilio/voice',
+      payload: { CallSid: 'CA-REARM', From: '+14155550100', To: '+16507067988' },
+    });
+    expect(rearmRes.statusCode).toBe(200);
+    expect(store.getState().incident.severity).toBe('P1');
+  });
+
+  it('blocks private/localhost URLs on /api/integrations/webhook (SSRF protection)', async () => {
+    const app = await createTestApp();
+
+    const local = await app.inject({
+      method: 'POST',
+      url: '/api/integrations/webhook',
+      payload: { url: 'http://127.0.0.1:8080/hook' },
+    });
+    expect(local.statusCode).toBe(400);
+
+    const valid = await app.inject({
+      method: 'POST',
+      url: '/api/integrations/webhook',
+      payload: { url: 'https://webhook.site/example-id' },
+    });
+    expect(valid.statusCode).toBe(200);
+    expect(valid.json().remediationWebhookUrl).toBe('https://webhook.site/example-id');
+  });
 });
