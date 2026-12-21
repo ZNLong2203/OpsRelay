@@ -1,22 +1,17 @@
 import { useEffect, useState } from 'react';
-import {
-  Activity,
-  CheckCircle2,
-  Copy,
-  Check,
-  Cpu,
-  FileText,
-  Globe,
-  PhoneCall,
-  Radio,
-  ShieldAlert,
-} from 'lucide-react';
+import { Check, Copy, FileText, Phone } from 'lucide-react';
 import type { WarRoomState } from '@opsrelay/shared';
 
 interface HeaderBarProps {
   state: WarRoomState;
   connected: boolean;
   onOpenPostmortem: () => void;
+}
+
+function formatUsPhone(raw: string): string {
+  const m = raw.match(/^\+1(\d{3})(\d{3})(\d{4})$/);
+  if (m) return `+1 (${m[1]}) ${m[2]}-${m[3]}`;
+  return raw;
 }
 
 export function HeaderBar({ state, connected, onOpenPostmortem }: HeaderBarProps) {
@@ -42,115 +37,98 @@ export function HeaderBar({ state, connected, onOpenPostmortem }: HeaderBarProps
   const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
   const secs = String(elapsedSec % 60).padStart(2, '0');
   const isResolved = state.incident.severity === 'RESOLVED';
-
   const phoneNumber = state.systemStatus.twilioPhoneNumber;
 
   const copyPhone = async () => {
     if (!phoneNumber) return;
     await navigator.clipboard.writeText(phoneNumber);
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    window.setTimeout(() => setCopied(false), 1600);
   };
 
   return (
-    <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-5 py-3.5">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.18)]">
-            <Radio className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-lg font-semibold tracking-tight text-white">
-                OpsRelay
-              </h1>
-              <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                Twilio ConversationRelay
-              </span>
-              {isResolved ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  RESOLVED · {state.incident.id}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/50 bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-300">
-                  <span className="h-2 w-2 animate-ping rounded-full bg-rose-400" />
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  {state.incident.severity} CRITICAL · {state.incident.id}
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-xs text-slate-400">
-              {state.incident.title} ·{' '}
-              <span className="text-slate-300">
-                Impact: ${state.incident.revenueImpactPerMinUsd.toLocaleString()}/min
-              </span>
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {phoneNumber ? (
-            <button
-              onClick={copyPhone}
-              className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/20"
-              title="Copy Twilio hotline number"
+    <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-[#09090B]/90 backdrop-blur-md">
+      <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              className="text-zinc-100"
+              aria-hidden="true"
             >
-              <PhoneCall className="h-3.5 w-3.5 text-cyan-400" />
-              <span className="font-mono">{phoneNumber}</span>
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Copy className="h-3.5 w-3.5 text-cyan-400/80" />
-              )}
-            </button>
+              <rect x="2" y="2" width="16" height="16" rx="4" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="10" cy="10" r="2.2" fill="currentColor" />
+              <path d="M10 4.8V6.6M10 13.4V15.2M4.8 10H6.6M13.4 10H15.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            <span className="text-[14px] font-semibold tracking-tight text-zinc-100">
+              OpsRelay
+            </span>
+          </div>
+
+          <span className="text-zinc-700">/</span>
+
+          <span className="font-mono text-xs text-zinc-400">
+            {state.incident.id}
+          </span>
+
+          {isResolved ? (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Resolved
+            </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
-              <PhoneCall className="h-3.5 w-3.5 text-amber-400" />
-              Simulator Mode (Add Twilio creds for PSTN)
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-red-500/25 bg-red-500/10 px-2.5 py-0.5 text-[11px] font-medium text-red-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+              {state.incident.severity} Active
             </span>
           )}
+        </div>
 
-          <div className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs text-slate-300">
-            <Cpu className="h-3.5 w-3.5 text-violet-400" />
-            <span className="font-mono">{state.systemStatus.llmModel}</span>
-            <span className="text-slate-600">|</span>
-            <span>{state.systemStatus.sttProvider} + {state.systemStatus.ttsProvider}</span>
-          </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="hidden font-mono text-xs text-zinc-400 tabular-nums sm:inline-block">
+            MTTR {mins}:{secs}
+          </span>
 
-          <div className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs font-mono text-slate-200">
-            <Activity className="h-3.5 w-3.5 text-emerald-400" />
-            <span>MTTR {mins}:{secs}</span>
-          </div>
-
-          {state.activeCall?.status === 'active' && (
-            <div className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-xs text-cyan-200">
-              <Globe className="h-3.5 w-3.5 text-cyan-400" />
-              <span>{state.activeCall.activeLanguage}</span>
-            </div>
+          {phoneNumber && (
+            <>
+              <span className="hidden h-4 w-px bg-zinc-800 sm:inline-block" />
+              <button
+                onClick={copyPhone}
+                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 font-mono text-xs text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-900"
+                title="Copy hotline number"
+              >
+                <Phone className="h-3 w-3 text-zinc-400" />
+                <span className="whitespace-nowrap">{formatUsPhone(phoneNumber)}</span>
+                {copied ? (
+                  <Check className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3 w-3 text-zinc-500" />
+                )}
+              </button>
+            </>
           )}
 
           <button
             onClick={onOpenPostmortem}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/50 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-transparent px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
           >
-            <FileText className="h-3.5 w-3.5 text-cyan-400" />
-            Postmortem .md
+            <FileText className="h-3.5 w-3.5 text-zinc-400" />
+            <span className="hidden sm:inline">Postmortem</span>
           </button>
 
           <div
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
-              connected
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-            }`}
+            className="inline-flex items-center gap-1.5 pl-1 text-[11px] font-medium text-zinc-400"
+            title={connected ? 'Real-time WebSocket connected' : 'Reconnecting'}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
-                connected ? 'bg-emerald-400' : 'bg-rose-400'
+              className={`h-1.5 w-1.5 rounded-full ${
+                connected ? 'bg-emerald-500' : 'bg-red-500'
               }`}
             />
-            {connected ? 'LIVE SYNC' : 'OFFLINE'}
+            <span className="hidden md:inline">{connected ? 'Live' : 'Offline'}</span>
           </div>
         </div>
       </div>

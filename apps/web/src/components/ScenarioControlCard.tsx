@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Flame, PhoneOutgoing, RotateCcw, Webhook } from 'lucide-react';
+import { PhoneCall, RotateCcw, Webhook } from 'lucide-react';
 import type { IncidentScenarioId, WarRoomState } from '@opsrelay/shared';
 
 interface ScenarioControlCardProps {
@@ -13,26 +13,10 @@ interface ScenarioControlCardProps {
   ) => Promise<{ callSid?: string; mode?: string }>;
 }
 
-const SCENARIOS: Array<{
-  id: IncidentScenarioId;
-  label: string;
-  sub: string;
-}> = [
-  {
-    id: 'checkout-503',
-    label: 'Checkout 503 Spike',
-    sub: 'Bad deploy v2.15.0 · Rollback via PIN',
-  },
-  {
-    id: 'eu-db-pool',
-    label: 'EU-West DB Pool',
-    sub: '4,820ms p99 · Region failover via PIN',
-  },
-  {
-    id: 'webhook-storm',
-    label: 'Webhook Retry Storm',
-    sub: '84k retries · Circuit breaker via PIN',
-  },
+const SCENARIOS: Array<{ id: IncidentScenarioId; label: string }> = [
+  { id: 'checkout-503', label: 'Checkout 503' },
+  { id: 'eu-db-pool', label: 'EU-West DB Pool' },
+  { id: 'webhook-storm', label: 'Webhook Storm' },
 ];
 
 export function ScenarioControlCard({
@@ -42,9 +26,10 @@ export function ScenarioControlCard({
   onTriggerWebhook,
   onTriggerOutbound,
 }: ScenarioControlCardProps) {
-  const [phoneInput, setPhoneInput] = useState('+1');
+  const [phoneInput, setPhoneInput] = useState('+84');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [webhookBusy, setWebhookBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [statusErr, setStatusErr] = useState<string | null>(null);
 
@@ -61,7 +46,7 @@ export function ScenarioControlCard({
       setStatusMsg(
         res.mode === 'twilio'
           ? `Ringing ${phoneInput.trim()} (${res.callSid})`
-          : `Simulated outbound page logged (${res.callSid}) — add Twilio creds for live PSTN ring`,
+          : `Simulated page logged (${res.callSid})`,
       );
     } catch (err) {
       setStatusErr(err instanceof Error ? err.message : 'Outbound call failed');
@@ -70,107 +55,118 @@ export function ScenarioControlCard({
     }
   };
 
+  const handleWebhook = async () => {
+    setWebhookBusy(true);
+    try {
+      await onTriggerWebhook();
+    } finally {
+      setWebhookBusy(false);
+    }
+  };
+
   return (
-    <section className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4 lg:grid-cols-2">
-      <div>
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Flame className="h-4 w-4 text-rose-400" />
-            <h2 className="text-sm font-semibold text-slate-100">
-              Incident Chaos & Webhook Ingestion
-            </h2>
+    <section className="rounded-xl border border-zinc-800/90 bg-[#111113] p-5">
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 flex-1 space-y-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
+              {state.incident.title}
+            </h1>
+            <p className="mt-1 text-xs text-zinc-400 tabular-nums">
+              Estimated impact{' '}
+              <span className="font-medium text-zinc-200">
+                ${state.incident.revenueImpactPerMinUsd.toLocaleString()}/min
+              </span>
+              <span className="mx-2 text-zinc-700">·</span>
+              Region{' '}
+              <span className="font-mono text-zinc-300">
+                {state.incident.affectedRegion}
+              </span>
+              <span className="mx-2 text-zinc-700">·</span>
+              Safety PIN{' '}
+              <span className="font-mono text-zinc-300">4829</span>
+            </p>
           </div>
-          <div className="flex items-center gap-1.5">
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-zinc-800 bg-[#09090B] p-0.5">
+              {SCENARIOS.map((sc) => {
+                const active = state.incident.scenarioId === sc.id;
+                return (
+                  <button
+                    key={sc.id}
+                    onClick={() => void onActivateScenario(sc.id)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      active
+                        ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {sc.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <button
-              onClick={() => void onTriggerWebhook()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-xs font-medium text-violet-200 transition hover:bg-violet-500/25"
-              title="POST a live Datadog/Alertmanager webhook to /api/webhooks/alert"
+              onClick={() => void handleWebhook()}
+              disabled={webhookBusy}
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-transparent px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-50"
+              title="Send a sample Alertmanager/Datadog alert payload"
             >
-              <Webhook className="h-3 w-3" />
-              Fire Alert Webhook
+              <Webhook className="h-3 w-3 text-zinc-400" />
+              {webhookBusy ? 'Sending...' : 'Fire Webhook'}
             </button>
+
             <button
               onClick={() => void onReset()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-transparent px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-3 w-3 text-zinc-400" />
               Reset
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {SCENARIOS.map((sc) => {
-            const active = state.incident.scenarioId === sc.id;
-            return (
-              <button
-                key={sc.id}
-                onClick={() => void onActivateScenario(sc.id)}
-                className={`rounded-xl border p-2.5 text-left transition ${
-                  active
-                    ? 'border-cyan-500/60 bg-cyan-500/10 text-white'
-                    : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700'
-                }`}
-              >
-                <div className="text-xs font-semibold">{sc.label}</div>
-                <div className="mt-0.5 text-[11px] text-slate-400">{sc.sub}</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div>
-        <div className="mb-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <PhoneOutgoing className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold text-slate-100">
-              Judge Outbound Pager (Call Trigger)
-            </h2>
-          </div>
-          <span className="font-mono text-[11px] text-slate-400">
-            Demo PIN: 4829 · Cap: {state.systemStatus.maxOutboundCallsPerHour}/hr
-          </span>
-        </div>
-
-        <form onSubmit={handleOutbound} className="flex flex-col gap-2 sm:flex-row">
-          <input
-            type="tel"
-            value={phoneInput}
-            onChange={(e) => setPhoneInput(e.target.value)}
-            placeholder="+14155550100"
-            className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
-          />
-          {state.systemStatus.outboundPasscodeRequired && (
+        <div className="w-full shrink-0 lg:w-[400px]">
+          <form onSubmit={handleOutbound} className="flex flex-col gap-2 sm:flex-row">
             <input
-              type="password"
-              value={passcodeInput}
-              onChange={(e) => setPasscodeInput(e.target.value)}
-              placeholder="Judge Passcode"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none sm:w-36"
+              type="tel"
+              value={phoneInput}
+              onChange={(e) => setPhoneInput(e.target.value)}
+              placeholder="+14155550100"
+              aria-label="Phone number to call"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-600 transition focus:border-zinc-600 focus:outline-none"
             />
-          )}
-          <button
-            type="submit"
-            disabled={busy}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
-          >
-            <PhoneOutgoing className="h-3.5 w-3.5" />
-            {busy ? 'Paging...' : 'Page Me Now'}
-          </button>
-        </form>
+            {state.systemStatus.outboundPasscodeRequired && (
+              <input
+                type="password"
+                value={passcodeInput}
+                onChange={(e) => setPasscodeInput(e.target.value)}
+                placeholder="Passcode"
+                className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none sm:w-28"
+              />
+            )}
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+            >
+              <PhoneCall className="h-3.5 w-3.5" />
+              {busy ? 'Calling...' : 'Call My Phone'}
+            </button>
+          </form>
 
-        {statusMsg && (
-          <p className="mt-2 text-xs text-emerald-300">{statusMsg}</p>
-        )}
-        {statusErr && (
-          <p className="mt-2 text-xs text-rose-300">{statusErr}</p>
-        )}
-        {!statusMsg && !statusErr && (
-          <p className="mt-2 text-[11px] text-slate-400">
-            Triggers an outbound Twilio call from OpsRelay to your phone, or use the interactive Voice Simulator below with zero Twilio minutes.
-          </p>
-        )}
+          {statusMsg ? (
+            <p className="mt-1.5 text-[11px] text-emerald-400">{statusMsg}</p>
+          ) : statusErr ? (
+            <p className="mt-1.5 text-[11px] text-red-400">{statusErr}</p>
+          ) : (
+            <p className="mt-1.5 text-[11px] text-zinc-500">
+              Outbound Twilio call · cap {state.systemStatus.maxOutboundCallsPerHour}/hr · E.164 format
+            </p>
+          )}
+        </div>
       </div>
     </section>
   );

@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
-import { LiveTranscriptPanel } from './components/LiveTranscriptPanel';
 import { PostmortemModal } from './components/PostmortemModal';
 import { ScenarioControlCard } from './components/ScenarioControlCard';
 import { ServiceTopology } from './components/ServiceTopology';
 import { TimelinePanel } from './components/TimelinePanel';
-import { VoiceSimulatorDrawer } from './components/VoiceSimulatorDrawer';
+import { VoiceBridgePanel } from './components/VoiceBridgePanel';
 import { useWarRoom } from './hooks/useWarRoom';
 
 export function App() {
@@ -34,14 +33,14 @@ export function App() {
 
   if (!state) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">
-        Connecting to OpsRelay War Room...
+      <div className="flex min-h-screen items-center justify-center bg-[#09090B] text-xs font-medium text-zinc-500">
+        Connecting to OpsRelay...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-[#09090B] text-zinc-100">
       <HeaderBar
         state={state}
         connected={connected}
@@ -50,7 +49,7 @@ export function App() {
 
       <main className="mx-auto max-w-[1440px] space-y-4 px-5 py-5">
         {error && (
-          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
             {error}
           </div>
         )}
@@ -64,19 +63,22 @@ export function App() {
         />
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-5">
-            <ServiceTopology services={state.services} />
-          </div>
-          <div className="xl:col-span-4">
-            <LiveTranscriptPanel state={state} />
-          </div>
-          <div className="xl:col-span-3">
+          <div className="space-y-4 xl:col-span-7">
+            <ServiceTopology
+              services={state.services}
+              incident={state.incident}
+            />
             <TimelinePanel state={state} />
           </div>
+          <div className="xl:col-span-5">
+            <VoiceBridgePanel state={state} />
+          </div>
         </div>
-
-        <VoiceSimulatorDrawer />
       </main>
+
+      <footer className="border-t border-zinc-900 px-5 py-3.5 text-center font-mono text-[11px] text-zinc-600">
+        OpsRelay · {state.systemStatus.llmModel} · {state.systemStatus.sttProvider} · {state.systemStatus.ttsProvider} · Twilio ConversationRelay
+      </footer>
 
       <PostmortemModal
         open={postmortemOpen}

@@ -1,174 +1,191 @@
-import { Server } from 'lucide-react';
-import type { ServiceHealth, ServiceNode } from '@opsrelay/shared';
+import type { IncidentMetadata, ServiceHealth, ServiceNode } from '@opsrelay/shared';
 
 interface ServiceTopologyProps {
   services: ServiceNode[];
+  incident: IncidentMetadata;
 }
 
-const NODE_COORDS: Record<string, { x: number; y: number }> = {
-  'edge-gateway': { x: 270, y: 24 },
-  'checkout-api': { x: 270, y: 126 },
-  'payment-worker': { x: 110, y: 236 },
-  'redis-cache': { x: 430, y: 236 },
-  'primary-db': { x: 110, y: 342 },
-};
-
-const EDGES: Array<[string, string]> = [
-  ['edge-gateway', 'checkout-api'],
-  ['checkout-api', 'payment-worker'],
-  ['checkout-api', 'redis-cache'],
-  ['payment-worker', 'primary-db'],
-];
-
-function healthClasses(status: ServiceHealth) {
+function statusAccent(status: ServiceHealth) {
   if (status === 'critical') {
     return {
-      border: 'border-rose-500/70 bg-rose-950/50 shadow-[0_0_24px_rgba(244,63,94,0.22)]',
-      badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
-      dot: 'bg-rose-400 animate-pulse',
-      stroke: '#f43f5e',
+      dot: 'bg-red-500',
+      bar: 'bg-red-500',
+      text: 'text-red-400',
+      line: '#ef4444',
+      border: 'border-red-500/30',
     };
   }
   if (status === 'degraded') {
     return {
-      border: 'border-amber-500/60 bg-amber-950/40 shadow-[0_0_18px_rgba(245,158,11,0.16)]',
-      badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-      dot: 'bg-amber-400',
-      stroke: '#f59e0b',
+      dot: 'bg-amber-500',
+      bar: 'bg-amber-500',
+      text: 'text-amber-400',
+      line: '#f59e0b',
+      border: 'border-amber-500/25',
     };
   }
   return {
-    border: 'border-emerald-500/40 bg-emerald-950/25 shadow-[0_0_16px_rgba(16,185,129,0.12)]',
-    badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-    dot: 'bg-emerald-400',
-    stroke: '#10b981',
+    dot: 'bg-emerald-500',
+    bar: 'bg-emerald-500',
+    text: 'text-emerald-400',
+    line: '#27272a',
+    border: 'border-zinc-800',
   };
 }
 
-export function ServiceTopology({ services }: ServiceTopologyProps) {
-  const byId = new Map(services.map((s) => [s.id, s]));
+function ServiceCard({ svc }: { svc: ServiceNode }) {
+  const accent = statusAccent(svc.status);
+  const barWidth =
+    svc.status === 'healthy'
+      ? Math.max(4, Math.min(100, svc.errorRatePct * 10))
+      : Math.max(20, Math.min(100, svc.errorRatePct * 4));
 
   return (
-    <section className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Server className="h-4 w-4 text-cyan-400" />
-          <h2 className="text-sm font-semibold text-slate-100">
-            Live Production Topology
-          </h2>
+    <div
+      className={`relative overflow-hidden rounded-lg border bg-[#141417] p-3 transition-colors duration-300 ${accent.border}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${accent.dot}`} />
+          <span className="truncate text-[13px] font-medium text-zinc-100">
+            {svc.name}
+          </span>
         </div>
-        <span className="text-xs text-slate-400">
-          Updates instantaneously on DTMF-verified remediation
+        <span className="shrink-0 whitespace-nowrap rounded border border-zinc-800 bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+          {svc.version}
         </span>
       </div>
 
-      {/* Desktop SVG + positioned service cards */}
-      <div className="relative hidden h-[430px] w-full overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950/80 md:block">
-        <svg
-          className="pointer-events-none absolute inset-0 h-full w-full"
-          viewBox="0 0 740 430"
-          preserveAspectRatio="none"
-        >
-          <defs>
-            <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <path
-                d="M 24 0 L 0 0 0 24"
-                fill="none"
-                stroke="rgba(51,65,85,0.22)"
-                strokeWidth="1"
-              />
-            </pattern>
-          </defs>
-          <rect width="740" height="430" fill="url(#grid)" />
-
-          {EDGES.map(([fromId, toId]) => {
-            const a = NODE_COORDS[fromId];
-            const b = NODE_COORDS[toId];
-            const target = byId.get(toId);
-            if (!a || !b) return null;
-            const stroke = target ? healthClasses(target.status).stroke : '#475569';
-            return (
-              <line
-                key={`${fromId}-${toId}`}
-                x1={a.x + 100}
-                y1={a.y + 62}
-                x2={b.x + 100}
-                y2={b.y + 8}
-                stroke={stroke}
-                strokeWidth="2"
-                strokeDasharray={target?.status === 'critical' ? '6 4' : undefined}
-                strokeOpacity="0.65"
-              />
-            );
-          })}
-        </svg>
-
-        {services.map((svc) => {
-          const coord = NODE_COORDS[svc.id];
-          if (!coord) return null;
-          const styles = healthClasses(svc.status);
-          return (
-            <div
-              key={svc.id}
-              style={{ left: `${(coord.x / 740) * 100}%`, top: `${coord.y}px` }}
-              className={`absolute w-[210px] rounded-xl border p-2.5 transition-all duration-500 ${styles.border}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className={`h-2 w-2 rounded-full ${styles.dot}`} />
-                  <span className="truncate text-xs font-semibold text-white">
-                    {svc.name}
-                  </span>
-                </div>
-                <span
-                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${styles.badge}`}
-                >
-                  {svc.version}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-slate-300">
-                <span>ERR {svc.errorRatePct.toFixed(2)}%</span>
-                <span>p99 {svc.p99LatencyMs}ms</span>
-              </div>
-              <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
-                <span>{svc.region}</span>
-                {svc.circuitBreakerEnabled && (
-                  <span className="rounded bg-cyan-500/20 px-1 text-cyan-300">
-                    CB ON
-                  </span>
-                )}
-              </div>
-            </div>
-          );
-        })}
+      <div className="mt-2.5 flex items-baseline justify-between gap-2 font-mono text-[11px] tabular-nums">
+        <span className={svc.status === 'healthy' ? 'text-zinc-400' : accent.text}>
+          {svc.errorRatePct.toFixed(2)}% err
+        </span>
+        <span className="text-zinc-400">{svc.p99LatencyMs.toLocaleString()}ms p99</span>
       </div>
 
-      {/* Mobile responsive stack */}
-      <div className="grid grid-cols-1 gap-2.5 md:hidden">
-        {services.map((svc) => {
-          const styles = healthClasses(svc.status);
-          return (
+      <div className="mt-1 flex items-center justify-between text-[10px] text-zinc-500">
+        <span>{svc.region}</span>
+        {svc.circuitBreakerEnabled && (
+          <span className="font-mono text-zinc-300">circuit-breaker: on</span>
+        )}
+      </div>
+
+      <div className="absolute inset-x-0 bottom-0 h-[2px] bg-zinc-900">
+        <div
+          className={`h-full transition-all duration-500 ${accent.bar}`}
+          style={{ width: `${barWidth}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function ServiceTopology({ services, incident }: ServiceTopologyProps) {
+  const byId = new Map(services.map((s) => [s.id, s]));
+  const edge = byId.get('edge-gateway');
+  const checkout = byId.get('checkout-api');
+  const payment = byId.get('payment-worker');
+  const redis = byId.get('redis-cache');
+  const db = byId.get('primary-db');
+
+  const healthyCount = services.filter((s) => s.status === 'healthy').length;
+
+  return (
+    <section className="rounded-xl border border-zinc-800/90 bg-[#111113] p-5">
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-zinc-100">Service Topology</h2>
+        <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+          {healthyCount}/{services.length} healthy
+        </span>
+      </div>
+
+      <div className="flex flex-col items-center">
+        {/* Row 1: Edge Gateway */}
+        {edge && (
+          <div className="w-full max-w-[300px]">
+            <ServiceCard svc={edge} />
+          </div>
+        )}
+
+        {/* Stem 1 -> 2 */}
+        <div className="flex h-6 w-full justify-center" aria-hidden="true">
+          <div
+            className="h-full w-px transition-colors duration-300"
+            style={{
+              backgroundColor: checkout ? statusAccent(checkout.status).line : '#27272a',
+            }}
+          />
+        </div>
+
+        {/* Row 2: Checkout API */}
+        {checkout && (
+          <div className="w-full max-w-[300px]">
+            <ServiceCard svc={checkout} />
+          </div>
+        )}
+
+        {/* Branch fork 2 -> 3 (responsive SVG T-connector) */}
+        <svg
+          className="hidden h-7 w-full sm:block"
+          viewBox="0 0 400 28"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M200 0 V14 H100 V28"
+            fill="none"
+            stroke={payment ? statusAccent(payment.status).line : '#27272a'}
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            d="M200 0 V14 H300 V28"
+            fill="none"
+            stroke={redis ? statusAccent(redis.status).line : '#27272a'}
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <div className="h-3 sm:hidden" />
+
+        {/* Row 3: Payment Worker + Redis Cart Cache */}
+        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+          {payment && <ServiceCard svc={payment} />}
+          {redis && <ServiceCard svc={redis} />}
+        </div>
+
+        {/* Stem 3 (left) -> 4 (left) */}
+        <div className="hidden h-6 w-full grid-cols-2 gap-3 sm:grid" aria-hidden="true">
+          <div className="flex justify-center">
             <div
-              key={svc.id}
-              className={`rounded-xl border p-3 transition-all duration-500 ${styles.border}`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className={`h-2 w-2 rounded-full ${styles.dot}`} />
-                  <span className="text-xs font-semibold text-white">{svc.name}</span>
-                </div>
-                <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${styles.badge}`}>
-                  {svc.version}
-                </span>
+              className="h-full w-px transition-colors duration-300"
+              style={{
+                backgroundColor: db ? statusAccent(db.status).line : '#27272a',
+              }}
+            />
+          </div>
+          <div />
+        </div>
+        <div className="h-3 sm:hidden" />
+
+        {/* Row 4: Primary DB + Root Cause Context Card */}
+        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+          {db && <ServiceCard svc={db} />}
+
+          <div className="flex flex-col justify-between rounded-lg border border-zinc-800/80 bg-[#0D0D0F] p-3">
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                Suspected Root Cause
               </div>
-              <div className="mt-1.5 flex items-center justify-between font-mono text-xs text-slate-300">
-                <span>ERR {svc.errorRatePct.toFixed(2)}%</span>
-                <span>p99 {svc.p99LatencyMs}ms</span>
-                <span>{svc.region}</span>
-              </div>
+              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-300">
+                {incident.suspectedRootCause}
+              </p>
             </div>
-          );
-        })}
+            <div className="mt-2 truncate border-t border-zinc-800/70 pt-2 text-[11px] text-zinc-400">
+              Next: <span className="text-zinc-200">{incident.recommendedAction}</span>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

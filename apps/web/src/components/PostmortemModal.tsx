@@ -35,19 +35,19 @@ export function PostmortemModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-zinc-800 bg-[#111113] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-cyan-400" />
-            <h3 className="text-sm font-semibold text-white">
-              Executive Incident Postmortem — {incidentId}
+            <FileText className="h-4 w-4 text-zinc-400" />
+            <h3 className="text-sm font-medium text-zinc-100">
+              Postmortem · {incidentId}
             </h3>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
             >
               {copied ? (
                 <>
@@ -56,21 +56,21 @@ export function PostmortemModal({
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" />
-                  Copy Markdown
+                  <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                  Copy
                 </>
               )}
             </button>
             <button
               onClick={handleDownload}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"
+              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white"
             >
               <Download className="h-3.5 w-3.5" />
               Download .md
             </button>
             <button
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              className="rounded-md p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
               aria-label="Close modal"
             >
               <X className="h-4 w-4" />
@@ -78,7 +78,7 @@ export function PostmortemModal({
           </div>
         </div>
 
-        <pre className="flex-1 overflow-auto p-5 font-mono text-xs leading-relaxed text-slate-200">
+        <pre className="flex-1 overflow-auto bg-[#09090B] p-5 font-mono text-xs leading-relaxed text-zinc-300">
           {markdown}
         </pre>
       </div>
