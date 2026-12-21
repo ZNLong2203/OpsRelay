@@ -166,4 +166,32 @@ describe('VoiceSessionManager end-to-end ConversationRelay flows', () => {
     expect(handoff.targetTeam).toContain('SRE');
     expect(handoff.callSid).toBe('CA-TEST-1');
   });
+
+  it('targets engineer phone (msg.to) instead of Twilio hotline (msg.from) on outbound calls', async () => {
+    const { store, handlers } = createHarness();
+
+    handlers.onMessage(
+      JSON.stringify({
+        type: 'setup',
+        sessionId: 'VX-OUT',
+        callSid: 'CA-OUT-1',
+        from: '+16507067988',
+        to: '+84912345678',
+        direction: 'outbound-api',
+      }),
+    );
+
+    handlers.onMessage(
+      JSON.stringify({
+        type: 'prompt',
+        voicePrompt: 'Text me the postmortem',
+        last: true,
+      }),
+    );
+    await flushTurns();
+
+    const sms = store.getState().smsLog[0];
+    expect(sms).toBeDefined();
+    expect(sms.to).toBe('+84912345678');
+  });
 });

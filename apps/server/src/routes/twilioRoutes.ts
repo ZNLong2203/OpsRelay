@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { normalizeForSpeech } from '@opsrelay/shared';
 import type { AppConfig } from '../config.js';
 import type { CallerMemoryStore } from '../incident/callerMemory.js';
 import type { IncidentStore } from '../incident/store.js';
@@ -42,7 +43,10 @@ export function registerTwilioRoutes(
       req.query.direction === 'outbound' ? 'outbound' : 'inbound';
     const baseUrl = resolvePublicBaseUrl(req, deps.config);
 
-    const callerPhone = bodyParams.From || req.query.from || '';
+    const callerPhone =
+      direction === 'outbound'
+        ? bodyParams.To || req.query.to || ''
+        : bodyParams.From || req.query.from || '';
     const existingProfile = callerPhone
       ? deps.callerMemory?.getProfile(callerPhone)
       : null;
@@ -51,10 +55,11 @@ export function registerTwilioRoutes(
         ? `Welcome back to OpsRelay, call number ${existingProfile.callCount + 1}. `
         : '';
 
-    const welcomeGreeting =
+    const rawGreeting =
       direction === 'outbound'
         ? `${welcomePrefix}OpsRelay priority one page. ${overview.incident.title}. Say status for details, or tell me how you want to proceed.`
         : `${welcomePrefix}OpsRelay connected on incident ${overview.incident.id}. ${overview.incident.title}. What would you like to inspect first?`;
+    const welcomeGreeting = normalizeForSpeech(rawGreeting);
 
     const twiml = buildConversationRelayTwiml({
       baseUrl,

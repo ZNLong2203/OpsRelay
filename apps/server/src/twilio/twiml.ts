@@ -25,14 +25,6 @@ export interface BuildConversationRelayTwimlOptions {
   direction?: 'inbound' | 'outbound';
 }
 
-const SECONDARY_LANGUAGES = [
-  'vi-VN',
-  'es-ES',
-  'fr-FR',
-  'ja-JP',
-  'de-DE',
-] as const;
-
 export function buildConversationRelayTwiml(
   opts: BuildConversationRelayTwimlOptions,
 ): string {
@@ -58,11 +50,9 @@ export function buildConversationRelayTwiml(
   const backupSpeechModel =
     backupStt === 'Google' ? 'telephony' : 'nova-2-general';
 
-  // Let Twilio automatically map secondary locales to verified default STT/TTS providers
-  // so no unsupported provider/model tuple can trigger ConversationRelay error 64101.
-  const secondaryLangTags = SECONDARY_LANGUAGES.map(
-    (code) => `      <Language code="${code}" />`,
-  ).join('\n');
+  // Keep explicitly verified English + Spanish ConversationRelay provider tuples
+  // for zero risk of unsupported-locale error 64101 on live PSTN calls.
+  const secondaryLangTags = `      <Language code="es-ES" ttsProvider="${escapeXml(primaryTts)}" voice="${escapeXml(primaryVoice)}" transcriptionProvider="${escapeXml(primaryStt)}" speechModel="${escapeXml(primarySpeechModel)}" />`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>

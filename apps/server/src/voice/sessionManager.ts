@@ -25,6 +25,7 @@ interface CallSession {
   callSid: string;
   from: string;
   to: string;
+  engineerPhone: string;
   direction: 'inbound' | 'outbound';
   isSimulator: boolean;
   activeLanguage: string;
@@ -99,13 +100,15 @@ export class VoiceSessionManager {
       if (msg.type === 'setup') {
         activeCallSid = msg.callSid;
         const direction =
-          msg.direction.toLowerCase() === 'outbound' ||
-          msg.customParameters?.direction === 'outbound'
+          msg.direction.toLowerCase().startsWith('outbound') ||
+          msg.customParameters?.direction?.toLowerCase().startsWith('outbound')
             ? 'outbound'
             : 'inbound';
 
         const overview = this.store.getOverview();
-        const profile = this.callerMemory?.recordCallStart(msg.from);
+        const engineerPhone =
+          direction === 'outbound' ? msg.to : msg.from;
+        const profile = this.callerMemory?.recordCallStart(engineerPhone);
         if (this.callerMemory) {
           this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
         }
@@ -138,6 +141,7 @@ export class VoiceSessionManager {
           callSid: msg.callSid,
           from: msg.from,
           to: msg.to,
+          engineerPhone,
           direction,
           isSimulator,
           activeLanguage: profile?.preferredLanguage || 'en-US',
@@ -160,10 +164,10 @@ export class VoiceSessionManager {
         });
 
         // Non-blocking Twilio Lookup v2 enrichment for real PSTN calls
-        if (!isSimulator && msg.from.startsWith('+') && this.callerMemory) {
-          void this.twilioClient.lookupCaller(msg.from).then((meta) => {
+        if (!isSimulator && engineerPhone.startsWith('+') && this.callerMemory) {
+          void this.twilioClient.lookupCaller(engineerPhone).then((meta) => {
             if (meta.callerCountry || meta.lineType) {
-              this.callerMemory?.updateLookupMetadata(msg.from, meta);
+              this.callerMemory?.updateLookupMetadata(engineerPhone, meta);
               if (this.callerMemory) {
                 this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
               }
@@ -470,7 +474,9 @@ export class VoiceSessionManager {
             ? args.summary.trim()
             : this.store.buildPostmortemSummary();
         const recipient =
-          session.from.startsWith('+') ? session.from : '+14155550199';
+          session.engineerPhone.startsWith('+')
+            ? session.engineerPhone
+            : '+14155550199';
         const smsRes = await this.twilioClient.sendIncidentSms({
           to: recipient,
           body: summary,
@@ -516,7 +522,7 @@ export class VoiceSessionManager {
         );
         this.store.setCallLanguage(session.callSid, languageCode);
         if (this.callerMemory) {
-          this.callerMemory.setPreferredLanguage(session.from, languageCode);
+          this.callerMemory.setPreferredLanguage(session.engineerPhone, languageCode);
           this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
         }
         this.store.addTimelineEvent(
@@ -555,15 +561,15 @@ export class VoiceSessionManager {
     const dynamicOtp = String(randomInt(1000, 10000));
     let otpDispatchedViaSms = false;
 
-    if (!session.isSimulator && session.from.startsWith('+')) {
+    if (!session.isSimulator && session.engineerPhone.startsWith('+')) {
       const otpBody = `[OpsRelay 2FA] One-time DTMF code: ${dynamicOtp} to approve "${spec.summary}". Valid for 60s. (Fallback demo PIN: ${this.config.INCIDENT_PIN})`;
       const smsRes = await this.twilioClient.sendIncidentSms({
-        to: session.from,
+        to: session.engineerPhone,
         body: otpBody,
       });
       otpDispatchedViaSms = smsRes.deliveryMode === 'twilio';
       this.store.recordSms({
-        to: session.from,
+        to: session.engineerPhone,
         body: `[OpsRelay 2FA] One-time DTMF code dispatched for: ${spec.summary}`,
         deliveryMode: smsRes.deliveryMode,
         sid: smsRes.sid,
@@ -735,7 +741,7 @@ export class VoiceSessionManager {
 
       if (this.callerMemory) {
         const resolvedId = this.store.getOverview().incident.id;
-        this.callerMemory.recordResolvedIncident(session.from, resolvedId);
+        this.callerMemory.recordResolvedIncident(session.engineerPhone, resolvedId);
         this.store.syncRecentCallers(this.callerMemory.listRecentProfiles());
       }
 
@@ -755,7 +761,9 @@ export class VoiceSessionManager {
       });
 
       const recipient =
-        session.from.startsWith('+') ? session.from : '+14155550199';
+        session.engineerPhone.startsWith('+')
+          ? session.engineerPhone
+          : '+14155550199';
       const postmortem = this.store.buildPostmortemSummary();
       const smsRes = await this.twilioClient.sendIncidentSms({
         to: recipient,

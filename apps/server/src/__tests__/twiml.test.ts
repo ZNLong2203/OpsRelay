@@ -31,8 +31,8 @@ describe('Twilio ConversationRelay TwiML builder', () => {
     expect(xml).toContain('dtmfDetection="true"');
     expect(xml).toContain('interruptible="speech"');
     expect(xml).toContain('<Language code="en-US" ttsProvider="ElevenLabs" voice="ygiXC2Oa1BiHksD3WkJZ-flash_v2_5" transcriptionProvider="Deepgram" speechModel="nova-3-general" />');
-    expect(xml).toContain('<Language code="vi-VN" />');
-    expect(xml).not.toContain('google/vi-VN/telephony');
+    expect(xml).toContain('<Language code="es-ES" ttsProvider="ElevenLabs" voice="ygiXC2Oa1BiHksD3WkJZ-flash_v2_5" transcriptionProvider="Deepgram" speechModel="nova-3-general" />');
+    expect(xml).not.toContain('vi-VN');
     expect(xml).toContain('<Failover>\n        <Language code="en-US" ttsProvider="Google" voice="en-US-Journey-O" transcriptionProvider="Google" speechModel="telephony" />\n      </Failover>');
     expect(xml).toContain('<Parameter name="incidentId" value="INC-4088" />');
   });
