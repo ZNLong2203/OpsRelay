@@ -23,7 +23,7 @@ export class MockLlmProvider implements LlmProvider {
   public readonly name = 'mock' as const;
   public readonly model: string;
 
-  constructor(model = 'gemini-3.6-flash (mock-fallback)') {
+  constructor(model = 'gemini-4-helium (mock-fallback)') {
     this.model = model;
   }
 

@@ -7,7 +7,7 @@ primary_region = "iad"
 [env]
   PORT = "8080"
   HOST = "0.0.0.0"
-  GEMINI_MODEL = "gemini-3.6-flash"
+  GEMINI_MODEL = "gemini-4-helium"
   LLM_MODE = "auto"
   TTS_PROVIDER = "ElevenLabs"
   TTS_VOICE = "21m00Tcm4TlvDq8ikWAM-flash_v2_5"

@@ -14,7 +14,7 @@ Copy `.env.example` to `.env` and fill in:
 | :--- | :--- | :--- |
 | `PUBLIC_BASE_URL` | Public HTTPS URL of your deployed server | `https://opsrelay.fly.dev` |
 | `GEMINI_API_KEY` | Google AI Studio API key | `AIza...` |
-| `GEMINI_MODEL` | Gemini model ID | `gemini-3.6-flash` |
+| `GEMINI_MODEL` | Gemini model ID | `gemini-4-helium` |
 | `TWILIO_ACCOUNT_SID` | Twilio Account SID | `AC...` |
 | `TWILIO_AUTH_TOKEN` | Twilio Auth Token | `...` |
 | `TWILIO_PHONE_NUMBER` | Purchased Twilio number (E.164) | `+14155550199` |

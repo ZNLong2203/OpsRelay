@@ -7,7 +7,7 @@ flowchart LR
     Phone["On-Call Engineer Phone (PSTN)"] <-->|"Voice + DTMF"| CR["Twilio ConversationRelay\n(Deepgram STT + ElevenLabs TTS + Failover)"]
     CR <-->|"WSS JSON Frames\n(setup, prompt, interrupt, dtmf, text, end)"| Server["Fastify Voice Server\n(@opsrelay/server)"]
     Server -->|"POST /twilio/cr-action\n(HandoffData)"| Handoff["Twilio Dial / SRE Escalation"]
-    Server <-->|"generateContentStream +\nFunction Calling"| Gemini["Google Gemini\n(gemini-3.6-flash)"]
+    Server <-->|"generateContentStream +\nFunction Calling"| Gemini["Google Gemini\n(gemini-4-helium)"]
     Server <-->|"Read Tools & DTMF-Gated\nRemediation State"| Store["IncidentStore & Chaos Engine"]
     Server -->|"Programmable SMS"| SMS["Twilio SMS Postmortem"]
     Store -->|"WSS /ws/dashboard\nLive State Snapshots"| Web["OpsRelay War Room UI\n(React + Tailwind v4)"]
@@ -23,7 +23,7 @@ sequenceDiagram
     participant Caller as Engineer Phone
     participant Twilio as Twilio ConversationRelay
     participant Server as OpsRelay Fastify Server
-    participant LLM as Gemini 3.6 Flash
+    participant LLM as Gemini 4 Helium
     participant WarRoom as War Room Dashboard
 
     Twilio->>Server: setup { callSid, from, direction }
@@ -54,5 +54,5 @@ sequenceDiagram
 ## Workspace Layout
 
 - `packages/shared` (`@opsrelay/shared`): Zod ConversationRelay protocol schemas, typed outbound frame builders, War Room state contracts, and TTS speech normalizer.
-- `apps/server` (`@opsrelay/server`): Fastify v5 + `@fastify/websocket` voice bridge, `X-Twilio-Signature` validator, Gemini 3.6 Flash streaming orchestrator + deterministic fallback mock, DTMF 2FA state machine, and incident store.
+- `apps/server` (`@opsrelay/server`): Fastify v5 + `@fastify/websocket` voice bridge, `X-Twilio-Signature` validator, Gemini 4 Helium streaming orchestrator + deterministic fallback mock, DTMF 2FA state machine, and incident store.
 - `apps/web` (`@opsrelay/web`): Real-time SRE War Room console with SVG service dependency graph, chaos scenario switcher, Judge Outbound Pager, latency telemetry, and built-in ConversationRelay WebSocket simulator.

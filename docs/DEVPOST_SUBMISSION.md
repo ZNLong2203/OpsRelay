@@ -10,7 +10,7 @@
 Every software engineer knows the dread of a 3 AM PagerDuty alert when you are away from your laptop—commuting, walking the dog, or half-asleep. You do not want to squint at tiny terminal logs on a phone screen, and you certainly do not want an autonomous AI agent executing a production rollback based purely on an ambiguous speech transcript. We built **OpsRelay** to make a live phone call feel like talking to a sharp, disciplined Principal SRE who keeps your hands free and production safe.
 
 ## What It Does
-OpsRelay connects **Twilio ConversationRelay** to **Google Gemini (`gemini-3.6-flash`)** and a real-time **War Room Dashboard**:
+OpsRelay connects **Twilio ConversationRelay** to **Google Gemini (`gemini-4-helium`)** and a real-time **War Room Dashboard**:
 1. **Outbound Paging & Inbound Hotline:** Trigger a real P1 outage page from the War Room UI (`POST /api/calls/outbound`) or dial the OpsRelay number directly.
 2. **Low-Latency Voice Triage:** Streams Gemini token responses directly into ConversationRelay (Deepgram `nova-3-general` STT + ElevenLabs TTS with nested `<Failover>`), normalized for crisp spoken pronunciation (`18.4%` -> `18 point 4 percent`, `v2.15.0` -> `version 2 point 15 point 0`).
 3. **True Barge-In Context Sync:** On Twilio `interrupt` events, OpsRelay immediately aborts the in-flight Gemini stream via `AbortController` and truncates the model's conversation history to `utteranceUntilInterrupt` so the AI only remembers what the caller actually heard.

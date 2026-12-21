@@ -29,4 +29,4 @@
 
 ### [2:10 – 2:45] Architecture Recap & Judge Call-to-Action
 - **Visual:** Quick cut to Mermaid architecture diagram + GitHub MIT repo + hosted URL.
-- **Voiceover:** *"Built on Twilio ConversationRelay with Deepgram STT, ElevenLabs TTS, nested Failover, Gemini 3.6 Flash function calling, and DTMF hardware-key safety. Dial the number or click Page Me Now in our Devpost link to try OpsRelay live."*
+- **Voiceover:** *"Built on Twilio ConversationRelay with Deepgram STT, ElevenLabs TTS, nested Failover, Gemini 4 Helium function calling, and DTMF hardware-key safety. Dial the number or click Page Me Now in our Devpost link to try OpsRelay live."*

@@ -4,7 +4,7 @@
 
 **OpsRelay** is a real-time, voice-first On-Call Incident Commander built for **Track 1: The Voice AI Agent** in the **Twilio Voice AI Hackathon**.
 
-When a P1 production outage hits at 3 AM while an engineer is away from their laptop, OpsRelay answers or places a live phone call via **Twilio ConversationRelay**, streams responses from **Google Gemini (`gemini-3.6-flash`)** over Deepgram + ElevenLabs, enforces **DTMF keypad 2FA** before executing destructive production remediations, syncs a **live War Room topology dashboard** over WebSockets, dispatches **SMS postmortems**, and performs **warm human handoffs** with structured `handoffData`.
+When a P1 production outage hits at 3 AM while an engineer is away from their laptop, OpsRelay answers or places a live phone call via **Twilio ConversationRelay**, streams responses from **Google Gemini (`gemini-4-helium`)** over Deepgram + ElevenLabs, enforces **DTMF keypad 2FA** before executing destructive production remediations, syncs a **live War Room topology dashboard** over WebSockets, dispatches **SMS postmortems**, and performs **warm human handoffs** with structured `handoffData`.
 
 ---
 
