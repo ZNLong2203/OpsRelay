@@ -143,12 +143,16 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
   const wsRef = useRef<WebSocket | null>(null);
   const bufferRef = useRef('');
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
+  const hasMountedRef = useRef(false);
+  const prevCountRef = useRef(state.transcript.length);
+  const pendingAutoPromptRef = useRef<string | null>(null);
   const speechSupported = Boolean(getSpeechRecognitionCtor());
 
   const pendingDtmf = state.activeCall?.pendingDtmf ?? null;
+  const activeCallLive = state.activeCall?.status === 'active';
   const displayLang =
-    state.activeCall?.status === 'active'
+    activeCallLive && state.activeCall
       ? state.activeCall.activeLanguage
       : activeLang;
 
@@ -158,8 +162,20 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
     }
   }, [pendingDtmf, simConnected]);
 
+  // Only scroll inside the transcript container on genuinely new turns or streaming tokens
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = transcriptScrollRef.current;
+    if (!el) return;
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      prevCountRef.current = state.transcript.length;
+      return;
+    }
+    const grew = state.transcript.length > prevCountRef.current;
+    prevCountRef.current = state.transcript.length;
+    if (grew || liveBuffer.length > 0) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
   }, [state.transcript.length, liveBuffer]);
 
   useEffect(() => {
@@ -251,7 +267,21 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
       };
       ws.send(JSON.stringify(setupPayload));
       recordFrame('TX', setupPayload);
-      speakUtterance('OpsRelay connected. Tell me what you want to inspect first.', 'en-US');
+
+      if (pendingAutoPromptRef.current) {
+        const queued = pendingAutoPromptRef.current;
+        pendingAutoPromptRef.current = null;
+        const promptPayload = {
+          type: 'prompt',
+          voicePrompt: queued,
+          lang: 'en-US',
+          last: true,
+        };
+        ws.send(JSON.stringify(promptPayload));
+        recordFrame('TX', promptPayload);
+      } else {
+        speakUtterance('OpsRelay connected. Tell me what you want to inspect first.', 'en-US');
+      }
     };
 
     ws.onmessage = (event) => {
@@ -313,10 +343,16 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
     setLiveBuffer('');
   };
 
-  const sendPrompt = (text: string) => {
+  const sendPrompt = (text: string, autoConnect = false) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      if (autoConnect) {
+        pendingAutoPromptRef.current = trimmed;
+        connectSim();
+      }
+      return;
+    }
     bufferRef.current = '';
     setLiveBuffer('');
     sendRelayFrame({
@@ -440,6 +476,31 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
 
         {mode === 'phone' ? (
           <form onSubmit={handlePlaceCall} className="mt-3 space-y-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-500">Country:</span>
+              <button
+                type="button"
+                onClick={() => setPhoneInput((v) => (v.startsWith('+1') ? v : '+1'))}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                  phoneInput.startsWith('+1')
+                    ? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-600/20'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                +1 US
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhoneInput((v) => (v.startsWith('+84') ? v : '+84'))}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                  phoneInput.startsWith('+84')
+                    ? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-600/20'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                +84 VN
+              </button>
+            </div>
             <div className="flex gap-2">
               <input
                 type="tel"
@@ -513,6 +574,25 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
         )}
       </div>
 
+      {/* Active Call Bar */}
+      {(simConnected || activeCallLive) && (
+        <div className="flex items-center justify-between gap-2 border-b border-emerald-200/80 bg-emerald-50/70 px-4 py-1.5 text-[11px] font-medium text-emerald-800">
+          <div className="flex items-center gap-2">
+            <span className="flex items-end gap-0.5" aria-hidden="true">
+              <span className="h-2.5 w-0.5 animate-pulse rounded-full bg-emerald-600" />
+              <span className="h-3.5 w-0.5 animate-pulse rounded-full bg-emerald-500 [animation-delay:120ms]" />
+              <span className="h-2 w-0.5 animate-pulse rounded-full bg-emerald-600 [animation-delay:240ms]" />
+            </span>
+            <span>
+              {simConnected ? 'Browser test call active' : 'Phone call active'}
+            </span>
+          </div>
+          <span className="font-mono text-[10px] text-emerald-700">
+            {displayLang}
+          </span>
+        </div>
+      )}
+
       {/* DTMF 2FA Security Check Banner */}
       {pendingDtmf && (
         <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5">
@@ -546,7 +626,10 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
       )}
 
       {/* iMessage-Style Call Transcript */}
-      <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/40 px-4 py-4">
+      <div
+        ref={transcriptScrollRef}
+        className="flex-1 space-y-3 overflow-y-auto bg-slate-50/40 px-4 py-4"
+      >
         {state.transcript.length === 0 && !liveBuffer ? (
           <div className="flex h-full flex-col justify-center space-y-3 px-2">
             <div className="text-center text-sm font-semibold text-slate-800">
@@ -637,7 +720,6 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
             )}
           </>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {/* Tactile Light Phone Keypad */}
@@ -703,9 +785,9 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
           {QUICK_PROMPTS.map((q) => (
             <button
               key={q}
-              disabled={!simConnected}
-              onClick={() => sendPrompt(q)}
-              className="shrink-0 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
+              onClick={() => sendPrompt(q, true)}
+              className="shrink-0 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              title={simConnected ? `Send "${q}"` : `Start Browser Test and ask "${q}"`}
             >
               {q}
             </button>
@@ -746,10 +828,11 @@ export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelP
             type="button"
             disabled={!simConnected}
             onClick={triggerInterrupt}
-            className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-40"
-            title="Interrupt / barge-in"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-medium text-slate-700 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40"
+            title="Interrupt / barge-in mid-sentence"
           >
-            <Hand className="h-4 w-4" />
+            <Hand className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Interrupt</span>
           </button>
 
           <button

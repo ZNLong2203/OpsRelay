@@ -63,6 +63,7 @@ export function App() {
                   <ServiceTopology
                     services={state.services}
                     incident={state.incident}
+                    logs={state.logs}
                   />
                   <TimelinePanel state={state} />
                 </div>

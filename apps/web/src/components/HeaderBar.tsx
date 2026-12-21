@@ -31,21 +31,28 @@ export function HeaderBar({
         : `Incident ${state.incident.id}`;
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3.5 lg:h-16 lg:px-7 lg:py-0">
-      <div className="flex min-w-0 items-center gap-3">
-        <h1 className="truncate text-[17px] font-semibold tracking-tight text-slate-900">
-          {heading}
-        </h1>
-        {isResolved ? (
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-            Resolved
-          </span>
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-600" />
-            {state.incident.severity} Outage
-          </span>
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3.5 lg:min-h-[68px] lg:px-7">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2.5">
+          <h1 className="truncate text-[17px] font-semibold tracking-tight text-slate-900">
+            {heading}
+          </h1>
+          {isResolved ? (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+              Resolved
+            </span>
+          ) : (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20">
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-600" />
+              {state.incident.severity} Outage
+            </span>
+          )}
+        </div>
+        {activeView === 'overview' && (
+          <p className="mt-0.5 truncate text-xs text-slate-500">
+            {state.incident.title}
+          </p>
         )}
       </div>
 
