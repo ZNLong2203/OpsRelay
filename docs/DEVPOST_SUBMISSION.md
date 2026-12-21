@@ -33,9 +33,9 @@ OpsRelay connects **Twilio ConversationRelay** to **Google Gemini (`gemini-4-hel
 - Sub-second live synchronization between a phone call and a 5-node interactive service topology graph.
 
 ## Testing Instructions for Judges
-1. Open the hosted **OpsRelay War Room** URL.
-2. **Option A (Live Phone Call):** Enter your phone number in **Judge Outbound Pager** and click **Page Me Now**, or dial the OpsRelay Twilio number shown in the header.
+1. Open the hosted **OpsRelay Console**: https://opsrelay-302088532869.us-central1.run.app
+2. **Option A (Live Phone Call):** Under **On-Call Phone Desk > Call My Phone**, enter your phone number and click **Call Now**, or dial **`+1 (650) 706-7988`** directly.
    - Ask *"What's going on?"*, interrupt mid-sentence with *"Check recent deployments"*, then say *"Roll back checkout API to v2.14.2"*.
    - Enter demo PIN **`4829`** on your phone keypad to watch the topology recover live and receive an SMS summary.
    - Press **`0`** or say *"Escalate to primary SRE"* to test warm `handoffData` transfer.
-3. **Option B (Instant Browser Simulator):** Click **Connect Simulated Call** at the bottom of the War Room to fire real `setup`, `prompt`, `interrupt`, and `dtmf` frames directly in your browser.
+3. **Option B (Instant Browser Simulator):** Switch to **Browser Test** and click **Start Test Call** (or click any Quick Prompt chip) to fire real `setup`, `prompt`, `interrupt`, `language`, and `dtmf` frames directly in your browser.
