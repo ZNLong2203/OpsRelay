@@ -81,6 +81,28 @@ export interface PendingDtmfAction {
   attempts: number;
   maxAttempts: number;
   digitsEnteredCount: number;
+  otpDispatchedViaSms?: boolean;
+}
+
+export interface CallerProfile {
+  phoneNumber: string;
+  callCount: number;
+  lastCallAt: string;
+  preferredLanguage: string;
+  resolvedIncidents: string[];
+  callerCountry?: string;
+  lineType?: string;
+}
+
+export interface WebhookDeliveryLog {
+  id: string;
+  timestamp: string;
+  url: string;
+  event: string;
+  statusCode: number | null;
+  latencyMs: number;
+  ok: boolean;
+  error?: string;
 }
 
 export interface TranscriptEntry {
@@ -137,6 +159,7 @@ export interface SystemRuntimeStatus {
   sttProvider: string;
   outboundPasscodeRequired: boolean;
   maxOutboundCallsPerHour: number;
+  maxOutboundCallsPerDay: number;
 }
 
 export interface AlertWebhookPayload {
@@ -161,5 +184,8 @@ export interface WarRoomState {
   transcript: TranscriptEntry[];
   telemetry: TurnTelemetry[];
   smsLog: SmsRecord[];
+  recentCallers: CallerProfile[];
+  outboundWebhooks: WebhookDeliveryLog[];
+  remediationWebhookUrl: string | null;
   systemStatus: SystemRuntimeStatus;
 }

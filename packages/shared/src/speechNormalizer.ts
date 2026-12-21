@@ -36,8 +36,11 @@ export function normalizeForSpeech(raw: string): string {
     return dec ? `${cleanWhole} point ${dec} dollars per minute` : `${cleanWhole} dollars per minute`;
   });
 
-  // Convert semantic versions like v2.15.0 or 2.14.2
-  text = text.replace(/\bv?(\d+)\.(\d+)\.(\d+)\b/g, 'version $1 point $2 point $3');
+  // Convert semantic versions like "version v2.15.0", "version 2.15.0", "v2.15.0", or "2.14.2"
+  text = text.replace(
+    /(?:\bversion\s+)?\bv?(\d+)\.(\d+)\.(\d+)\b/gi,
+    'version $1 point $2 point $3',
+  );
 
   // Convert percentages like 18.4% or 99%
   text = text.replace(/\b(\d+)\.(\d+)%/g, '$1 point $2 percent');

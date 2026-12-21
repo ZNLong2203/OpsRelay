@@ -24,4 +24,10 @@ describe('normalizeForSpeech', () => {
       'payment worker in EU West failing over to US East',
     );
   });
+
+  it('does not duplicate the word version when already prefixed', () => {
+    expect(normalizeForSpeech('Roll back version v2.15.0 to version 2.14.2')).toBe(
+      'Roll back version 2 point 15 point 0 to version 2 point 14 point 2',
+    );
+  });
 });
