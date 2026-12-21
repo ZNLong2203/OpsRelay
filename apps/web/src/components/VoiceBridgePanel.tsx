@@ -7,7 +7,9 @@ import {
   KeyRound,
   Mic,
   MicOff,
+  Monitor,
   Phone,
+  PhoneCall,
   PhoneOff,
   Volume2,
   VolumeX,
@@ -17,6 +19,10 @@ import { buildWsUrl } from '../hooks/useWarRoom';
 
 interface VoiceBridgePanelProps {
   state: WarRoomState;
+  onTriggerOutbound: (
+    to: string,
+    passcode?: string,
+  ) => Promise<{ callSid?: string; mode?: string }>;
 }
 
 const KEYPAD: Array<{ digit: string; sub: string }> = [
@@ -40,7 +46,6 @@ const QUICK_PROMPTS = [
   'Roll back checkout API to v2.14.2',
   'Switch to Vietnamese',
   'Text me the postmortem',
-  'Escalate to primary SRE',
 ];
 
 const DTMF_FREQS: Record<string, [number, number]> = {
@@ -116,7 +121,14 @@ function playDtmfTone(digit: string) {
   }
 }
 
-export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
+export function VoiceBridgePanel({ state, onTriggerOutbound }: VoiceBridgePanelProps) {
+  const [mode, setMode] = useState<'phone' | 'browser'>('phone');
+  const [phoneInput, setPhoneInput] = useState('+84');
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [dialBusy, setDialBusy] = useState(false);
+  const [dialMsg, setDialMsg] = useState<string | null>(null);
+  const [dialErr, setDialErr] = useState<string | null>(null);
+
   const [simConnected, setSimConnected] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
@@ -135,8 +147,6 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
   const speechSupported = Boolean(getSpeechRecognitionCtor());
 
   const pendingDtmf = state.activeCall?.pendingDtmf ?? null;
-  const pstnActive =
-    state.activeCall?.status === 'active' && !state.activeCall.isSimulator;
   const displayLang =
     state.activeCall?.status === 'active'
       ? state.activeCall.activeLanguage
@@ -159,6 +169,28 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
       window.speechSynthesis?.cancel();
     };
   }, []);
+
+  const handlePlaceCall = async (e: FormEvent) => {
+    e.preventDefault();
+    setDialBusy(true);
+    setDialMsg(null);
+    setDialErr(null);
+    try {
+      const res = await onTriggerOutbound(
+        phoneInput.trim(),
+        passcodeInput.trim() || undefined,
+      );
+      setDialMsg(
+        res.mode === 'twilio'
+          ? `Calling ${phoneInput.trim()} now — pick up to speak with OpsRelay.`
+          : `Simulated call logged (${res.callSid}).`,
+      );
+    } catch (err) {
+      setDialErr(err instanceof Error ? err.message : 'Unable to place call');
+    } finally {
+      setDialBusy(false);
+    }
+  };
 
   const recordFrame = (dir: 'TX' | 'RX', payload: Record<string, unknown>) => {
     setFrames((prev) => [
@@ -200,6 +232,7 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
 
   const connectSim = () => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+    setMode('browser');
     setFrames([]);
     setActiveLang('en-US');
     const ws = new WebSocket(buildWsUrl('/ws/conversation-relay?simulator=1'));
@@ -348,139 +381,147 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
   };
 
   const lastTurn = state.telemetry[state.telemetry.length - 1];
-  const recentTurns = state.telemetry.slice(-12);
-  const maxTurnMs = Math.max(
-    400,
-    ...recentTurns.map((t) => Math.max(t.llmTtftMs, t.totalTurnMs)),
-  );
 
   return (
-    <section className="flex flex-col rounded-xl border border-zinc-800/90 bg-[#111113] xl:sticky xl:top-[72px] xl:h-[calc(100vh-92px)] xl:min-h-[640px]">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              pstnActive || simConnected ? 'bg-emerald-500' : 'bg-zinc-600'
-            }`}
-          />
-          <h2 className="text-sm font-medium text-zinc-100">Voice Bridge</h2>
-          <span className="rounded border border-zinc-800 bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-            {displayLang}
-          </span>
-        </div>
+    <section className="flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] xl:sticky xl:top-6 xl:h-[calc(100vh-112px)] xl:min-h-[620px]">
+      {/* Mode Switcher Header */}
+      <div className="border-b border-slate-200 px-4 pt-3.5 pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">On-Call Phone Desk</h2>
+            <p className="text-[11px] text-slate-500">
+              Talk hands-free · Language:{' '}
+              <span className="font-mono font-medium text-slate-700">{displayLang}</span>
+              {lastTurn && (
+                <>
+                  {' '}· <span className="font-mono text-slate-700 tabular-nums">{lastTurn.llmTtftMs}ms</span> TTFT
+                </>
+              )}
+            </p>
+          </div>
 
-        <div className="flex items-center gap-1.5">
           <button
             onClick={() => setTtsEnabled((v) => !v)}
-            className="rounded-md border border-zinc-800 p-1.5 text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-200"
-            title={ttsEnabled ? 'Mute browser voice playback' : 'Unmute browser voice playback'}
-            aria-label="Toggle voice audio"
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
+            title={ttsEnabled ? 'Mute browser audio' : 'Enable browser audio'}
           >
             {ttsEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
+              <Volume2 className="h-4 w-4 text-blue-600" />
             ) : (
-              <VolumeX className="h-3.5 w-3.5 text-zinc-600" />
+              <VolumeX className="h-4 w-4 text-slate-400" />
             )}
           </button>
-
-          {!simConnected ? (
-            <button
-              onClick={connectSim}
-              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white"
-            >
-              <Phone className="h-3 w-3" />
-              Start Test Call
-            </button>
-          ) : (
-            <button
-              onClick={disconnectSim}
-              className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-medium text-red-300 transition hover:bg-red-500/25"
-            >
-              <PhoneOff className="h-3 w-3" />
-              End Call
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Telemetry Strip */}
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 bg-[#0D0D0F] px-4 py-2 font-mono text-[11px] text-zinc-400 tabular-nums">
-        <div className="flex items-center gap-3">
-          <span>
-            TTFT{' '}
-            <strong className="font-medium text-zinc-200">
-              {lastTurn ? `${lastTurn.llmTtftMs}ms` : '—'}
-            </strong>
-          </span>
-          <span className="text-zinc-700">·</span>
-          <span>
-            Interrupts{' '}
-            <strong className="font-medium text-zinc-200">
-              {state.activeCall?.interruptCount ?? 0}
-            </strong>
-          </span>
         </div>
 
-        {recentTurns.length > 0 && (
-          <svg width="88" height="18" viewBox="0 0 88 18" className="shrink-0" aria-label="Turn latency sparkline">
-            {recentTurns.length > 1 && (
-              <polyline
-                fill="none"
-                stroke="#3f3f46"
-                strokeWidth="1.2"
-                points={recentTurns
-                  .map((t, i) => {
-                    const x = (i / Math.max(1, recentTurns.length - 1)) * 82 + 3;
-                    const y = 16 - (t.totalTurnMs / maxTurnMs) * 13;
-                    return `${x.toFixed(1)},${y.toFixed(1)}`;
-                  })
-                  .join(' ')}
+        <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
+          <button
+            onClick={() => setMode('phone')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
+              mode === 'phone'
+                ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(16,24,40,0.08)]'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <PhoneCall className="h-3.5 w-3.5" />
+            Call My Phone
+          </button>
+          <button
+            onClick={() => setMode('browser')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
+              mode === 'browser'
+                ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(16,24,40,0.08)]'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            Browser Test
+          </button>
+        </div>
+
+        {mode === 'phone' ? (
+          <form onSubmit={handlePlaceCall} className="mt-3 space-y-2">
+            <div className="flex gap-2">
+              <input
+                type="tel"
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="+84912345678 or +14155550100"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 placeholder-slate-400 shadow-[0_1px_2px_rgba(16,24,40,0.03)] focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+              <button
+                type="submit"
+                disabled={dialBusy}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                {dialBusy ? 'Dialing...' : 'Call Now'}
+              </button>
+            </div>
+            {state.systemStatus.outboundPasscodeRequired && (
+              <input
+                type="password"
+                value={passcodeInput}
+                onChange={(e) => setPasscodeInput(e.target.value)}
+                placeholder="Judge passcode"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
               />
             )}
-            {recentTurns.length > 1 && (
-              <polyline
-                fill="none"
-                stroke="#e4e4e7"
-                strokeWidth="1.5"
-                points={recentTurns
-                  .map((t, i) => {
-                    const x = (i / Math.max(1, recentTurns.length - 1)) * 82 + 3;
-                    const y = 16 - (t.llmTtftMs / maxTurnMs) * 13;
-                    return `${x.toFixed(1)},${y.toFixed(1)}`;
-                  })
-                  .join(' ')}
-              />
+            {dialMsg ? (
+              <p className="rounded-md bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-700">
+                {dialMsg}
+              </p>
+            ) : dialErr ? (
+              <p className="rounded-md bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
+                {dialErr}
+              </p>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Rings from <span className="font-mono font-medium text-slate-700">{state.systemStatus.twilioPhoneNumber ?? '+16507067988'}</span>. Use keypad PIN <span className="font-mono font-semibold text-slate-700">4829</span> to authorize rollbacks.
+              </p>
             )}
-            {recentTurns.map((t, i) => {
-              const x =
-                recentTurns.length === 1
-                  ? 44
-                  : (i / (recentTurns.length - 1)) * 82 + 3;
-              const y = 16 - (t.llmTtftMs / maxTurnMs) * 13;
-              return (
-                <circle
-                  key={t.turnId}
-                  cx={x}
-                  cy={y}
-                  r="1.8"
-                  fill={t.interrupted ? '#f59e0b' : '#f4f4f5'}
-                />
-              );
-            })}
-          </svg>
+          </form>
+        ) : (
+          <div className="mt-3 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="text-xs text-slate-600">
+              {simConnected ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  Browser call connected
+                </span>
+              ) : (
+                'Test with zero Twilio call minutes'
+              )}
+            </div>
+            {!simConnected ? (
+              <button
+                onClick={connectSim}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                Start Test Call
+              </button>
+            ) : (
+              <button
+                onClick={disconnectSim}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700"
+              >
+                <PhoneOff className="h-3.5 w-3.5" />
+                Hang Up
+              </button>
+            )}
+          </div>
         )}
       </div>
 
-      {/* DTMF 2FA Gate Banner */}
+      {/* DTMF 2FA Security Check Banner */}
       {pendingDtmf && (
-        <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5">
+        <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
-              <KeyRound className="h-3.5 w-3.5 shrink-0" />
-              <span>DTMF 2FA Required</span>
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+              <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              Security Check · Enter PIN
             </div>
-            <p className="mt-0.5 truncate text-xs text-amber-100/90">
+            <p className="mt-0.5 truncate text-[11px] text-amber-800">
               {pendingDtmf.summary}
             </p>
           </div>
@@ -490,10 +531,10 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
               return (
                 <span
                   key={slot}
-                  className={`flex h-7 w-6 items-center justify-center rounded border font-mono text-xs ${
+                  className={`flex h-8 w-6 items-center justify-center rounded-md border font-mono text-sm font-bold shadow-inner ${
                     filled
-                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                      : 'border-amber-500/30 bg-[#09090B]/60 text-zinc-600'
+                      ? 'border-amber-500 bg-amber-500 text-white'
+                      : 'border-amber-300 bg-white text-slate-300'
                   }`}
                 >
                   {filled ? '•' : ''}
@@ -504,80 +545,94 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
         </div>
       )}
 
-      {/* Transcript Stream */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      {/* iMessage-Style Call Transcript */}
+      <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/40 px-4 py-4">
         {state.transcript.length === 0 && !liveBuffer ? (
-          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-            <p className="text-sm font-medium text-zinc-200">
-              {simConnected ? 'Call connected' : 'Ready for a live call'}
-            </p>
-            <p className="mt-1 max-w-xs text-xs leading-relaxed text-zinc-500">
-              Use <span className="text-zinc-300">Call My Phone</span> above to ring your mobile from Twilio, or click{' '}
-              <span className="text-zinc-300">Start Test Call</span> to run the exact ConversationRelay protocol in browser.
-            </p>
+          <div className="flex h-full flex-col justify-center space-y-3 px-2">
+            <div className="text-center text-sm font-semibold text-slate-800">
+              How it works
+            </div>
+            <div className="space-y-2">
+              {[
+                ['1', 'bg-blue-100 text-blue-700', 'Start a call via your phone or Browser Test'],
+                ['2', 'bg-indigo-100 text-indigo-700', 'Ask for status, logs, or interrupt mid-sentence'],
+                ['3', 'bg-amber-100 text-amber-800', 'Press PIN 4829 on keypad to approve rollback'],
+              ].map(([num, color, label]) => (
+                <div
+                  key={num}
+                  className="flex items-center gap-3 rounded-lg border border-slate-200/80 bg-white px-3 py-2.5 text-xs text-slate-700 shadow-[0_1px_2px_rgba(16,24,40,0.03)]"
+                >
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${color}`}
+                  >
+                    {num}
+                  </span>
+                  <span>{label}</span>
+                </div>
+              ))}
+            </div>
           </div>
         ) : (
           <>
             {state.transcript.map((entry) => {
-              const isCaller = entry.role === 'caller';
-              const isSystem = entry.role === 'system';
+              if (entry.role === 'system') {
+                return (
+                  <div key={entry.id} className="flex justify-center">
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-center text-[11px] font-medium text-amber-900">
+                      {entry.text}
+                    </span>
+                  </div>
+                );
+              }
 
+              const isCaller = entry.role === 'caller';
               return (
                 <div
                   key={entry.id}
-                  className={`border-l-2 pl-3 ${
-                    isSystem
-                      ? 'border-amber-500/60'
-                      : isCaller
-                        ? 'border-zinc-500'
-                        : 'border-zinc-200'
-                  }`}
+                  className={`flex flex-col ${isCaller ? 'items-end' : 'items-start'}`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-zinc-400">
-                      {isSystem ? 'System' : isCaller ? 'Engineer' : 'OpsRelay'}
+                  <div className="mb-1 flex items-center gap-1.5 px-1 text-[10px] font-medium text-slate-400">
+                    <span>{isCaller ? 'You' : 'OpsRelay'}</span>
+                    <span>·</span>
+                    <span className="font-mono tabular-nums">
+                      {new Date(entry.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </span>
-                    <div className="flex items-center gap-2">
-                      {entry.interrupted && (
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase text-amber-300">
-                          Interrupted
-                        </span>
-                      )}
-                      <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
-                        {new Date(entry.timestamp).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          second: '2-digit',
-                        })}
+                    {entry.interrupted && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">
+                        Interrupted
                       </span>
-                    </div>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-200">
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed shadow-[0_1px_2px_rgba(16,24,40,0.05)] ${
+                      isCaller
+                        ? 'rounded-br-sm bg-blue-600 text-white'
+                        : 'rounded-bl-sm border border-slate-200 bg-white text-slate-800'
+                    }`}
+                  >
                     {entry.text}
-                  </p>
+                  </div>
                   {entry.interrupted && entry.spokenUntilInterrupt && (
-                    <p className="mt-1 font-mono text-[10px] text-zinc-500">
-                      Context kept: &ldquo;{entry.spokenUntilInterrupt}&rdquo;
-                    </p>
+                    <span className="mt-1 px-1 font-mono text-[10px] text-slate-400">
+                      Heard: &ldquo;{entry.spokenUntilInterrupt}&rdquo;
+                    </span>
                   )}
                 </div>
               );
             })}
 
             {liveBuffer && (
-              <div className="border-l-2 border-zinc-200 pl-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-zinc-400">
-                    OpsRelay
-                  </span>
-                  <span className="font-mono text-[10px] text-zinc-500">
-                    {streaming ? 'Streaming...' : ''}
-                  </span>
+              <div className="flex flex-col items-start">
+                <div className="mb-1 px-1 text-[10px] font-medium text-slate-400">
+                  OpsRelay · {streaming ? 'Speaking...' : ''}
                 </div>
-                <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-200">
+                <div className="max-w-[88%] rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2 text-[13px] leading-relaxed text-slate-800 shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
                   {liveBuffer}
-                  <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-zinc-400 align-middle" />
-                </p>
+                  <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-blue-500 align-middle" />
+                </div>
               </div>
             )}
           </>
@@ -585,27 +640,27 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
         <div ref={bottomRef} />
       </div>
 
-      {/* Collapsible Tactile Dialpad */}
+      {/* Tactile Light Phone Keypad */}
       {showKeypad && (
-        <div className="border-t border-zinc-800/80 bg-[#0D0D0F] px-4 py-3">
+        <div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
           <div className="mb-2 flex items-center justify-between text-[11px]">
-            <span className="font-medium text-zinc-300">DTMF Keypad</span>
-            <span className="font-mono text-zinc-500">PIN 4829 · * cancel · 0 SRE</span>
+            <span className="font-semibold text-slate-700">DTMF Phone Keypad</span>
+            <span className="font-mono text-slate-500">PIN 4829 · * Cancel · 0 SRE</span>
           </div>
-          <div className="mx-auto grid max-w-[260px] grid-cols-3 gap-2">
+          <div className="mx-auto grid max-w-[264px] grid-cols-3 gap-2">
             {KEYPAD.map(({ digit, sub }) => (
               <button
                 key={digit}
                 type="button"
                 disabled={!simConnected}
                 onClick={() => sendDtmf(digit)}
-                className="flex h-11 flex-col items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/90 transition hover:border-zinc-700 hover:bg-zinc-800 active:scale-95 disabled:opacity-40"
+                className="flex h-11 flex-col items-center justify-center rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06)] transition hover:border-blue-300 hover:bg-blue-50/40 active:scale-95 active:bg-slate-100 disabled:opacity-45"
               >
-                <span className="font-mono text-sm font-medium leading-none text-zinc-100">
+                <span className="font-mono text-sm font-semibold leading-none text-slate-900">
                   {digit}
                 </span>
                 {sub && (
-                  <span className="mt-0.5 text-[8px] tracking-wider text-zinc-500">
+                  <span className="mt-0.5 text-[8px] font-medium tracking-wider text-slate-400">
                     {sub}
                   </span>
                 )}
@@ -615,24 +670,24 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
         </div>
       )}
 
-      {/* Collapsible Raw WS Frame Inspector */}
+      {/* Optional Protocol Log Inspector */}
       {showFrames && (
-        <div className="max-h-40 overflow-y-auto border-t border-zinc-800/80 bg-[#09090B] px-4 py-2.5 font-mono text-[10px]">
+        <div className="max-h-36 overflow-y-auto border-t border-slate-200 bg-slate-900 px-3.5 py-2.5 font-mono text-[10px] text-slate-200">
           {frames.length === 0 ? (
-            <p className="text-zinc-600">No ConversationRelay frames yet.</p>
+            <p className="text-slate-400">No ConversationRelay JSON frames yet.</p>
           ) : (
             <div className="space-y-1">
               {frames.map((f) => (
                 <div key={f.id} className="flex items-start gap-2">
                   <span
-                    className={`shrink-0 ${
-                      f.dir === 'TX' ? 'text-zinc-400' : 'text-emerald-400'
+                    className={`shrink-0 font-semibold ${
+                      f.dir === 'TX' ? 'text-sky-400' : 'text-emerald-400'
                     }`}
                   >
                     {f.dir === 'TX' ? 'TX→' : '←RX'}
                   </span>
-                  <span className="shrink-0 text-zinc-600">{f.timestamp}</span>
-                  <span className="break-all text-zinc-300">
+                  <span className="shrink-0 text-slate-500">{f.timestamp}</span>
+                  <span className="break-all text-slate-200">
                     {JSON.stringify(f.payload)}
                   </span>
                 </div>
@@ -642,15 +697,15 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
         </div>
       )}
 
-      {/* Composer & Quick Prompts */}
-      <div className="border-t border-zinc-800/80 p-3">
-        <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+      {/* Composer */}
+      <div className="border-t border-slate-200 bg-white p-3">
+        <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5">
           {QUICK_PROMPTS.map((q) => (
             <button
               key={q}
               disabled={!simConnected}
               onClick={() => sendPrompt(q)}
-              className="shrink-0 whitespace-nowrap rounded-md border border-zinc-800 bg-[#09090B] px-2 py-1 text-[11px] text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-40"
+              className="shrink-0 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
             >
               {q}
             </button>
@@ -665,10 +720,10 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               simConnected
-                ? 'Type or speak a command...'
-                : 'Start test call to chat or press keys...'
+                ? 'Message OpsRelay...'
+                : 'Switch to Browser Test & Start Call...'
             }
-            className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none disabled:opacity-50"
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 disabled:opacity-70"
           />
 
           {speechSupported && (
@@ -678,11 +733,10 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
               onClick={toggleMic}
               className={`rounded-lg border p-2 transition disabled:opacity-40 ${
                 listening
-                  ? 'border-red-500/60 bg-red-500/15 text-red-300'
-                  : 'border-zinc-800 bg-[#09090B] text-zinc-400 hover:border-zinc-700 hover:text-zinc-100'
+                  ? 'border-rose-500 bg-rose-50 text-rose-600'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
-              title="Speak using browser microphone"
-              aria-label="Toggle microphone"
+              title="Speak using microphone"
             >
               {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
             </button>
@@ -692,9 +746,8 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
             type="button"
             disabled={!simConnected}
             onClick={triggerInterrupt}
-            className="rounded-lg border border-zinc-800 bg-[#09090B] p-2 text-zinc-400 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-40"
-            title="Interrupt / barge-in mid-response"
-            aria-label="Barge in"
+            className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-40"
+            title="Interrupt / barge-in"
           >
             <Hand className="h-4 w-4" />
           </button>
@@ -704,11 +757,10 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
             onClick={() => setShowKeypad((v) => !v)}
             className={`rounded-lg border p-2 transition ${
               showKeypad
-                ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
-                : 'border-zinc-800 bg-[#09090B] text-zinc-400 hover:border-zinc-700 hover:text-zinc-100'
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
             title="Toggle DTMF keypad"
-            aria-label="Toggle keypad"
           >
             <Grid3X3 className="h-4 w-4" />
           </button>
@@ -718,11 +770,10 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
             onClick={() => setShowFrames((v) => !v)}
             className={`rounded-lg border p-2 transition ${
               showFrames
-                ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
-                : 'border-zinc-800 bg-[#09090B] text-zinc-400 hover:border-zinc-700 hover:text-zinc-100'
+                ? 'border-slate-800 bg-slate-900 text-white'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
-            title="Inspect raw ConversationRelay WebSocket JSON frames"
-            aria-label="Toggle frame inspector"
+            title="Protocol Log (raw ConversationRelay frames)"
           >
             <Code2 className="h-4 w-4" />
           </button>
@@ -730,8 +781,8 @@ export function VoiceBridgePanel({ state }: VoiceBridgePanelProps) {
           <button
             type="submit"
             disabled={!simConnected || !input.trim()}
-            className="rounded-lg bg-zinc-100 p-2 text-zinc-950 transition hover:bg-white disabled:opacity-40"
-            aria-label="Send message"
+            className="rounded-lg bg-blue-600 p-2 text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-40"
+            aria-label="Send"
           >
             <ArrowUp className="h-4 w-4" />
           </button>
