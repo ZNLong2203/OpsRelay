@@ -47,12 +47,29 @@ export const ErrorMessageSchema = z
   })
   .passthrough();
 
+export const InfoMessageSchema = z
+  .object({
+    type: z.literal('info'),
+    name: z.string().optional(),
+    value: z.unknown().optional(),
+  })
+  .passthrough();
+
+export const ConfigUpdatedMessageSchema = z
+  .object({
+    type: z.literal('config-updated'),
+    configUpdated: z.unknown().optional(),
+  })
+  .passthrough();
+
 export const InboundRelayMessageSchema = z.discriminatedUnion('type', [
   SetupMessageSchema,
   PromptMessageSchema,
   InterruptMessageSchema,
   DtmfMessageSchema,
   ErrorMessageSchema,
+  InfoMessageSchema,
+  ConfigUpdatedMessageSchema,
 ]);
 
 export type SetupMessage = z.infer<typeof SetupMessageSchema>;
@@ -60,6 +77,8 @@ export type PromptMessage = z.infer<typeof PromptMessageSchema>;
 export type InterruptMessage = z.infer<typeof InterruptMessageSchema>;
 export type DtmfMessage = z.infer<typeof DtmfMessageSchema>;
 export type ErrorMessage = z.infer<typeof ErrorMessageSchema>;
+export type InfoMessage = z.infer<typeof InfoMessageSchema>;
+export type ConfigUpdatedMessage = z.infer<typeof ConfigUpdatedMessageSchema>;
 export type InboundRelayMessage = z.infer<typeof InboundRelayMessageSchema>;
 
 export interface OutboundTextFrame {

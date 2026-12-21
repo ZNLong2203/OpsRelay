@@ -44,6 +44,19 @@ describe('ConversationRelay protocol schemas', () => {
       code: 64107,
     });
     expect(error.type).toBe('error');
+
+    const info = InboundRelayMessageSchema.parse({
+      type: 'info',
+      name: 'tts-failover',
+      value: 'google',
+    });
+    expect(info.type).toBe('info');
+
+    const configUpdated = InboundRelayMessageSchema.parse({
+      type: 'config-updated',
+      configUpdated: { ttsProvider: 'Google', language: 'en-US' },
+    });
+    expect(configUpdated.type).toBe('config-updated');
   });
 
   it('builds outbound text and end handoff frames', () => {

@@ -23,7 +23,7 @@ const EnvSchema = z.object({
     .default('false')
     .transform((v) => v.toLowerCase() === 'true'),
   TTS_PROVIDER: z.string().default('ElevenLabs'),
-  TTS_VOICE: z.string().default('ygiXC2Oa1BiHksD3WkJZ'),
+  TTS_VOICE: z.string().default('21m00Tcm4TlvDq8ikWAM-flash_v2_5'),
   STT_PROVIDER: z.string().default('Deepgram'),
   STT_MODEL: z.string().default('nova-3-general'),
   INCIDENT_PIN: z.string().regex(/^\d{4}$/).default('4829'),

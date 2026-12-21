@@ -169,6 +169,21 @@ export class VoiceSessionManager {
         return;
       }
 
+      if (msg.type === 'info' || msg.type === 'config-updated') {
+        this.logger.info(
+          { callSid: session.callSid, event: msg },
+          'ConversationRelay runtime event',
+        );
+        if (msg.type === 'config-updated') {
+          this.store.addTimelineEvent(
+            'call',
+            'ConversationRelay Config Updated',
+            `Failover or runtime voice update: ${JSON.stringify(msg.configUpdated ?? msg).slice(0, 140)}`,
+          );
+        }
+        return;
+      }
+
       if (msg.type === 'dtmf') {
         session.turnQueue = session.turnQueue.then(() =>
           this.handleDtmf(session, msg.digit, sendFrame, sendSpokenText),

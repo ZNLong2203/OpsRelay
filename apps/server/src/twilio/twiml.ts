@@ -25,6 +25,14 @@ export interface BuildConversationRelayTwimlOptions {
   direction?: 'inbound' | 'outbound';
 }
 
+const SECONDARY_LANGUAGES = [
+  { code: 'vi-VN', voice: 'vi-VN-Neural2-A' },
+  { code: 'es-ES', voice: 'es-ES-Neural2-A' },
+  { code: 'fr-FR', voice: 'fr-FR-Neural2-A' },
+  { code: 'ja-JP', voice: 'ja-JP-Neural2-B' },
+  { code: 'de-DE', voice: 'de-DE-Neural2-A' },
+] as const;
+
 export function buildConversationRelayTwiml(
   opts: BuildConversationRelayTwimlOptions,
 ): string {
@@ -32,12 +40,28 @@ export function buildConversationRelayTwiml(
   const wsUrl = toWebSocketUrl(normalizedBase, '/ws/conversation-relay');
   const actionUrl = `${normalizedBase}/twilio/cr-action`;
 
-  const failoverTts =
-    opts.config.TTS_PROVIDER.toLowerCase() === 'google' ? 'Amazon' : 'Google';
-  const failoverStt =
-    opts.config.STT_PROVIDER.toLowerCase() === 'google' ? 'Deepgram' : 'Google';
-  const failoverSpeechModel =
-    failoverStt === 'Google' ? 'telephony' : 'nova-2-general';
+  const primaryTts = opts.config.TTS_PROVIDER;
+  const primaryVoice =
+    primaryTts.toLowerCase() === 'elevenlabs' &&
+    !opts.config.TTS_VOICE.includes('-')
+      ? `${opts.config.TTS_VOICE}-flash_v2_5`
+      : opts.config.TTS_VOICE;
+  const primaryStt = opts.config.STT_PROVIDER;
+  const primarySpeechModel = opts.config.STT_MODEL;
+
+  const backupTts =
+    primaryTts.toLowerCase() === 'google' ? 'Amazon' : 'Google';
+  const backupVoice =
+    backupTts === 'Google' ? 'en-US-Journey-O' : 'Polly.Joanna';
+  const backupStt =
+    primaryStt.toLowerCase() === 'google' ? 'Deepgram' : 'Google';
+  const backupSpeechModel =
+    backupStt === 'Google' ? 'telephony' : 'nova-2-general';
+
+  const secondaryLangTags = SECONDARY_LANGUAGES.map(
+    (lang) =>
+      `      <Language code="${lang.code}" ttsProvider="Google" voice="${lang.voice}" transcriptionProvider="Google" speechModel="telephony" />`,
+  ).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
@@ -46,19 +70,18 @@ export function buildConversationRelayTwiml(
       url="${escapeXml(wsUrl)}"
       welcomeGreeting="${escapeXml(opts.welcomeGreeting)}"
       welcomeGreetingInterruptible="true"
-      ttsProvider="${escapeXml(opts.config.TTS_PROVIDER)}"
-      voice="${escapeXml(opts.config.TTS_VOICE)}"
-      transcriptionProvider="${escapeXml(opts.config.STT_PROVIDER)}"
-      speechModel="${escapeXml(opts.config.STT_MODEL)}"
-      language="en-US"
       interruptible="speech"
       interruptSensitivity="medium"
       reportInputDuringAgentSpeech="speech"
       dtmfDetection="true"
       hints="OpsRelay,rollback,failover,checkout,Postgres,Redis,SRE,P1,p99,DTMF">
+      <Language code="en-US" ttsProvider="${escapeXml(primaryTts)}" voice="${escapeXml(primaryVoice)}" transcriptionProvider="${escapeXml(primaryStt)}" speechModel="${escapeXml(primarySpeechModel)}" />
+${secondaryLangTags}
+      <Failover>
+        <Language code="en-US" ttsProvider="${escapeXml(backupTts)}" voice="${escapeXml(backupVoice)}" transcriptionProvider="${escapeXml(backupStt)}" speechModel="${escapeXml(backupSpeechModel)}" />
+      </Failover>
       <Parameter name="incidentId" value="${escapeXml(opts.incidentId)}" />
       <Parameter name="direction" value="${escapeXml(opts.direction ?? 'inbound')}" />
-      <Failover ttsProvider="${escapeXml(failoverTts)}" transcriptionProvider="${escapeXml(failoverStt)}" speechModel="${escapeXml(failoverSpeechModel)}" />
     </ConversationRelay>
   </Connect>
 </Response>`;
