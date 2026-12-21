@@ -14,7 +14,8 @@
     "build": "npm run build -w @opsrelay/shared && npm run build -w @opsrelay/server && npm run build -w @opsrelay/web",
     "start": "npm run start -w @opsrelay/server",
     "typecheck": "npm run typecheck -w @opsrelay/shared && npm run typecheck -w @opsrelay/server && npm run typecheck -w @opsrelay/web",
-    "test": "npm run test -w @opsrelay/shared && npm run test -w @opsrelay/server"
+    "test": "npm run test -w @opsrelay/shared && npm run test -w @opsrelay/server",
+    "twilio:wire": "node scripts/wire-twilio-webhook.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
